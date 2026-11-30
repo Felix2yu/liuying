@@ -1,15 +1,16 @@
-# 流影 (LiuYing)
+# 留影 (LiuYing)
 
 iPhone 快捷指令 → iCloud Drive → Mac 常驻 → 自动下载 B 站视频。
 是旧版 Python `bili-watcher` 的 Swift 重写，多了一个菜单栏界面、图形化设置和视频库。
 
 - 编码优先级 **av1 > hevc > avc**，画质按大会员权限取可得最高档
+- B 站支持「视频 + 音频 / 仅音频」；视频库同时索引 m4a、mp3 与 flac
 - 下载后按编码自动 remux：av1 → mkv、hevc → mov、avc → mp4；无损音轨装不进 mp4/mov 时退回 mkv
 - 只有 liuying-engine 确实产出文件、且链接来自 links.txt 时才删掉对应行（其余行逐字节保留）；Downie 是异步入队，不删行，避免「没下成但链接没了」
 - **跨设备去重**：已入队链接的去重键写进 links.txt 同目录的 `liuying-known-keys.txt`，随 iCloud 同步；新机启动先导入清单再采集 links.txt，因此换机不会把旧视频全部重下一遍（详见下方「跨设备去重同步」）
 - 失败按指数退避重试（普通 30s 起、412 风控 300s 起），不会在同一轮里连打 3 次
 - 交给 Downie 的任务进「已交给 Downie」状态，确认下载完成后手动标记，期间不删 links.txt
-- 除 iCloud 链接文件外，还支持手动粘贴、剪贴板监听、UP 主订阅追更
+- 除 iCloud 链接文件外，还支持手动粘贴、剪贴板监听、UP 主订阅追更，以及 macOS 系统分享
 
 ## 后端路由
 
@@ -34,8 +35,8 @@ iPhone 快捷指令 → iCloud Drive → Mac 常驻 → 自动下载 B 站视频
 ## 构建与安装
 
 ```bash
-swift build && swift test          # 238 个单测
-./build-app.sh                     # 产出 .build/release/流影.app（含内嵌 liuying-engine）
+swift build && swift test          # 267 个单测
+./build-app.sh                     # 产出 .build/release/留影.app（含内嵌 liuying-engine 与 macOS 分享扩展）
 ```
 
 `build-app.sh` 会先编译 Swift，再从 `ENGINE_SRC`（默认 `/Users/yufei/Git/liuying-engine`）
@@ -48,14 +49,14 @@ ENGINE_SRC=/path/to/liuying-engine ./build-app.sh
 安装（`/Applications` 对 admin 组可写，**不需要 sudo**）：
 
 ```bash
-pkill -f "/Applications/流影.app/Contents/MacOS/liuying"
-rm -rf "/Applications/流影.app"
-ditto "/Users/yufei/Git/liuying/.build/release/流影.app" "/Applications/流影.app"
-open "/Applications/流影.app"
+pkill -f "/Applications/留影.app/Contents/MacOS/liuying"
+rm -rf "/Applications/留影.app"
+ditto "/Users/yufei/Git/liuying/.build/release/留影.app" "/Applications/留影.app"
+open "/Applications/留影.app"
 ```
 
 用 `ditto` 而不是 `cp -R`：它保留权限与扩展属性，是拷 app bundle 的标准做法。
-**bundle 文件名必须保持 `流影.app`** —— TCC 授权按路径登记，换个名字就等于换了个 App，得重新授权。
+**bundle 文件名必须保持 `留影.app`** —— TCC 授权按路径登记，换个名字就等于换了个 App，得重新授权。
 
 `.app` 用 `Apple Development: yufei.im@gmail.com` 签名（脚本会自动选）。
 **这一点很重要**：TCC 授权绑定代码签名，ad-hoc 签名每次重编都会变、授权就失效；
@@ -67,11 +68,11 @@ open "/Applications/流影.app"
 
 ### 1. 授予文件访问权限
 
-流影要读两个受 macOS 保护的位置：iCloud 里的 `links.txt`，以及下载目录 `~/Downloads/Bilibili`。
+留影要读两个受 macOS 保护的位置：iCloud 里的 `links.txt`，以及下载目录 `~/Downloads/Bilibili`。
 首次访问时系统可能弹窗询问；如果没弹（比如屏幕锁定、或用 `open` 后台启动），请求会在
 syscall 层挂住，App 会在 30 秒后放弃并显示「访问被系统挂起」。
 
-最省事的做法：**系统设置 → 隐私与安全性 → 完全磁盘访问权限**，把 `/Applications/流影.app` 加进去。
+最省事的做法：**系统设置 → 隐私与安全性 → 完全磁盘访问权限**，把 `/Applications/留影.app` 加进去。
 App 内「设置 → 通用 → iCloud 访问 → 打开系统设置」有直达按钮。
 
 授权后重启 App。设置页的「iCloud 访问」应显示「可访问」。
@@ -85,7 +86,7 @@ App 内「设置 → 通用 → iCloud 访问 → 打开系统设置」有直达
 进程已终止，plist 移到了
 `~/Library/Application Support/LiuYing/backups/launchagents/`，并且写进了 launchd 的 disabled 数据库。
 
-需要恢复时：`liuyingctl legacy restore`（或设置页「恢复旧服务」）。
+需要恢复时：`liuyingctl legacy restore`（旧服务不再在设置页展示，只保留 CLI 恢复命令）。
 
 ---
 
@@ -98,9 +99,10 @@ App 内「设置 → 通用 → iCloud 访问 → 打开系统设置」有直达
 - **视频库**：扫下载目录，按 UP 主分组筛选；大缩略图卡片，点一行就地展开详情，可播放（mkv/AV1 可用 IINA）、访达中显示、复制路径、删除。
 - **队列**：待处理 / 下载中 / 已完成 / 失败 / 已取消 / 已交给 Downie；展开当前任务能看实时 liuying-engine 日志。取消是终态，需要时在队列里点「重新下载」；退避中的任务会显示下次重试时间。默认显示最近 30 条，底部「加载更多历史」可逐次翻到更早的记录。手动添加后会显示新增／去重明细，并提供「撤销本次添加」（已开跑的不撤销）。
 - **订阅**：填 UP 主 UID 自动追更。**首次同步只记录水位，不下载历史投稿**；要补看用「导入最近 5 条」。连续 3 次失败会自动停用（风控熔断）。
-- **设置**：主窗口工具栏齿轮或菜单栏「设置…」都能打开；四个 tab 分别管路径与轮询、liuying-engine 参数、Downie、以及高级项（SESSDATA、旧服务、一次性清理链接文件、日志目录、恢复默认设置）。通用页会显示下载目录实际解析结果、通知授权状态。
+- **设置**：主窗口工具栏齿轮或菜单栏「设置…」都能打开；四个 tab 分别管路径与轮询、liuying-engine 参数、Downie、以及高级项（SESSDATA、站点登录 cookies、一次性清理链接文件、日志目录、恢复默认设置）。通用页会显示下载目录实际解析结果、通知授权状态。
 - **菜单栏**：展开菜单能看到启动失败、引擎未运行、上一轮检查时间与清理错误；引擎未就绪时相关命令置灰，不会点了没反应。点「✓ 最近完成」会按任务产出文件路径跳到视频库对应条目。「导入 Downie 下载记录…」在这里，与主窗口工具栏的「+」各自独立。
 - **快捷键**：主窗口聚焦时按 ⌘V，直接把剪贴板里的链接加入下载队列；在输入框里按 ⌘V 仍是普通粘贴。开关在「设置 → 通用 → 行为」。
+- **macOS 分享**：在 Safari 或其它应用的分享菜单里选择「留影」，即可把链接直接加入下载队列；纯文本分享文案里的 http(s) 链接也会自动提取。
 
 ---
 
@@ -243,7 +245,7 @@ b23.tv 短链、分享文案里夹着的链接都认；⌘V 只负责入队，�
 
 | 现象 | 排查 |
 | --- | --- |
-| 设置里「iCloud 访问」显示挂起/拦截 | 给 `/Applications/流影.app` 加完全磁盘访问权限，重启 App |
+| 设置里「iCloud 访问」显示挂起/拦截 | 给 `/Applications/留影.app` 加完全磁盘访问权限，重启 App |
 | 提示「无法读取下载目录」 | 同上；或把下载目录换到不受 TCC 保护的位置 |
 | 手机写了文件但没反应 | 看日志里「监听链接文件：」的真实路径；iCloud 同步本身有延迟 |
 | 画质只有 360P/480P | 没登录。检查 auth.toml 是否存在、SESSDATA 是否过期 |

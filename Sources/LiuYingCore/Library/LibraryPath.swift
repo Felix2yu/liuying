@@ -38,7 +38,7 @@ public struct LibraryVideo: Sendable, Identifiable, Hashable {
 }
 
 public enum LibraryPath {
-    public static let mediaExtensions: Set<String> = ["mkv", "mp4", "mov", "flv", "webm", "m4a", "mp3"]
+    public static let mediaExtensions: Set<String> = ["mkv", "mp4", "mov", "flv", "webm", "m4a", "mp3", "flac"]
 
     /// - Returns: nil 表示不是媒体文件（`.DS_Store`、字幕、封面等）。
     public static func parse(path: String, root: String, bytes: Int64, modified: Date) -> LibraryVideo? {

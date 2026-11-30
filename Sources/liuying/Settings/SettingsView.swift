@@ -246,6 +246,15 @@ struct BiliDlPane: View {
 
             Section("画质与编码") {
                 LabeledPicker(
+                    title: "B 站下载内容",
+                    selection: bind(env, \.biliDL.audioOnly),
+                    options: [
+                        PickerOption(id: false, label: "视频 + 音频"),
+                        PickerOption(id: true, label: "仅音频"),
+                    ],
+                    hint: "仅音频会向内嵌引擎传入 -audio-only；当前仅 B 站支持，X/小红书/抖音仍下载视频。"
+                )
+                LabeledPicker(
                     title: "视频画质上限",
                     selection: bind(env, \.biliDL.videoQuality),
                     options: BiliQuality.videoOptions.map {

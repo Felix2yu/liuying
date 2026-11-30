@@ -27,6 +27,7 @@ public enum TaskSource: String, Codable, Sendable, CaseIterable {
     case icloud
     /// 用户在 App 里手动粘贴/拖入。
     case manual
+    case share
     case clipboard
     case subscription
     /// 从 Downie 历史导出文件登记的记录（只作已完成归档，不触发下载）。
@@ -36,6 +37,7 @@ public enum TaskSource: String, Codable, Sendable, CaseIterable {
         switch self {
         case .icloud: "iCloud"
         case .manual: "手动"
+        case .share: "分享"
         case .clipboard: "剪贴板"
         case .subscription: "订阅"
         case .downieImport: "Downie 导入"

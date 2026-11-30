@@ -6,7 +6,7 @@ import XCTest
 final class KnownKeySyncLogicTests: XCTestCase {
     func testDecodeSkipsCommentsBlankAndWhitespace() {
         let text = """
-        # 流影去重键清单
+        # 留影去重键清单
         BV1GJ411x7h7
 
           BV1xx411c7mD

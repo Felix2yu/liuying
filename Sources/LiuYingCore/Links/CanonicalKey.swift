@@ -40,6 +40,12 @@ public enum CanonicalKey {
         return "#p\(page)"
     }
 
+    /// 视频与音频是不同的下载产物，去重键也必须区分；旧键保持原样以兼容既有任务。
+    static func audioOnlyKey(_ key: String, url: String, audioOnly: Bool) -> String {
+        guard audioOnly, URLExtractor.isBilibiliHost(url) else { return key }
+        return key + "#audio"
+    }
+
     /// 从任意文本（跳转后的最终 URL、API 返回）里抠 BV 号。
     public static func bvid(in text: String) -> String? {
         let ns = text as NSString

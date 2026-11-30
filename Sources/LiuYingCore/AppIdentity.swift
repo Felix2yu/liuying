@@ -2,7 +2,7 @@ import Foundation
 
 /// 应用身份与标准目录。改名只需动这里和 Resources/Info.plist。
 public enum AppIdentity {
-    public static let displayName = "流影"
+    public static let displayName = "留影"
     public static let executableName = "liuying"
     public static let bundleIdentifier = "im.yufei.liuying"
 

@@ -3,12 +3,12 @@
 set -e
 cd "$(dirname "$0")"
 
-echo "构建流影…"
+echo "构建留影…"
 # -disable-sandbox：@Observable / Observation 宏插件在受限 SwiftPM 沙箱里会失败。
 swift build -c release -Xswiftc -disable-sandbox
 
 # 内嵌 liuying-engine：Go 单文件二进制，编进 .app/Contents/MacOS/ 供 B 站后端使用。
-# 路径可用 ENGINE_SRC 覆盖；本机默认与流影平级的仓库。CGO_ENABLED=0 产出无动态依赖。
+# 路径可用 ENGINE_SRC 覆盖；本机默认与留影平级的仓库。CGO_ENABLED=0 产出无动态依赖。
 ENGINE_SRC="${ENGINE_SRC:-/Users/yufei/Git/liuying-engine}"
 if [ ! -f "$ENGINE_SRC/go.mod" ]; then
     echo "❌ 找不到 liuying-engine 源码：$ENGINE_SRC（可用 ENGINE_SRC 环境变量指定）"
@@ -31,20 +31,26 @@ REPO_ROOT="$(pwd)"
 echo "  liuying-engine 已构建"
 
 APP_NAME="liuying"
+EXTENSION_NAME="LiuYingShareExtension"
 # bundle 文件名用显示名，和 /Applications 里安装的名字保持一致 ——
-# 否则「删掉 流影.app 再拷 liuying.app」会变成另一个路径，TCC 授权就对不上了。
-APP_BUNDLE="流影.app"
+# 否则「删掉 留影.app 再拷 liuying.app」会变成另一个路径，TCC 授权就对不上了。
+APP_BUNDLE="留影.app"
 BUILD_DIR=".build/release"
 TARGET="$BUILD_DIR/$APP_BUNDLE"
+EXTENSION_TARGET="$TARGET/Contents/PlugIns/$EXTENSION_NAME.appex"
 
 rm -rf "$TARGET"
 mkdir -p "$TARGET/Contents/MacOS" "$TARGET/Contents/Resources"
+mkdir -p "$EXTENSION_TARGET/Contents/MacOS"
 
 cp "$BUILD_DIR/$APP_NAME" "$TARGET/Contents/MacOS/"
 cp "$BUILD_DIR/liuyingctl" "$TARGET/Contents/MacOS/"
 cp "$BUILD_DIR/liuying-engine" "$TARGET/Contents/MacOS/"
 chmod +x "$TARGET/Contents/MacOS/liuying-engine"
 cp Resources/Info.plist "$TARGET/Contents/"
+cp "$BUILD_DIR/$EXTENSION_NAME" "$EXTENSION_TARGET/Contents/MacOS/"
+chmod +x "$EXTENSION_TARGET/Contents/MacOS/$EXTENSION_NAME"
+cp Resources/LiuYingShareExtension-Info.plist "$EXTENSION_TARGET/Contents/Info.plist"
 
 if [ -f Resources/liuying.icns ]; then
     cp Resources/liuying.icns "$TARGET/Contents/Resources/"
@@ -65,28 +71,39 @@ echo "签名…"
 # ad-hoc 签名每次重编都会变，授权就会失效；固定身份签名则能跨重编保留。
 IDENTITY="Apple Development: yufei.im@gmail.com (W5FU2X8TUB)"
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY"; then
-    codesign --force --deep --sign "$IDENTITY" "$TARGET"
+    SIGN_IDENTITY="$IDENTITY"
     echo "  已用：$IDENTITY"
 else
-    codesign --force --deep --sign - "$TARGET"
+    SIGN_IDENTITY="-"
     echo "  ⚠️  没找到开发身份，退回 ad-hoc（重编后可能需要重新授权）"
 fi
+
+# 嵌套代码按从内到外签名；Share Extension 还需要自己的沙盒 entitlement。
+for binary in "$TARGET/Contents/MacOS/liuying" "$TARGET/Contents/MacOS/liuyingctl" "$TARGET/Contents/MacOS/liuying-engine"; do
+    codesign --force --sign "$SIGN_IDENTITY" "$binary"
+done
+codesign --force --sign "$SIGN_IDENTITY" \
+    --entitlements Resources/LiuYingShareExtension.entitlements "$EXTENSION_TARGET"
+codesign --force --sign "$SIGN_IDENTITY" "$TARGET"
 codesign -dv "$TARGET" 2>&1 | sed 's/^/  /'
 
-# 确认内嵌二进制可执行且被签名覆盖（--deep 会签 Contents/MacOS 下的 Mach-O）。
+# 确认内嵌二进制与分享扩展可执行且签名有效。
 test -x "$TARGET/Contents/MacOS/liuying-engine" || { echo "❌ 内嵌 liuying-engine 不可执行"; exit 1; }
 codesign -v "$TARGET/Contents/MacOS/liuying-engine" 2>/dev/null \
-    && echo "  liuying-engine 已随 .app 签名" \
-    || echo "  ⚠️  liuying-engine 未单独验证通过，检查 codesign --deep 是否覆盖"
+    && echo "  liuying-engine 已签名" \
+    || { echo "❌ liuying-engine 签名验证失败"; exit 1; }
+codesign -v --strict "$EXTENSION_TARGET" 2>/dev/null \
+    && echo "  macOS 分享扩展已签名" \
+    || { echo "❌ 分享扩展签名验证失败"; exit 1; }
 
 echo ""
 echo "✅ 已生成：$TARGET"
 echo ""
 echo "安装（/Applications 对 admin 组可写，不需要 sudo）："
-echo "  pkill -f \"/Applications/流影.app/Contents/MacOS/liuying\""
-echo "  rm -rf \"/Applications/流影.app\""
-echo "  ditto \"$TARGET\" \"/Applications/流影.app\""
-echo "  open \"/Applications/流影.app\""
+echo "  pkill -f \"/Applications/留影.app/Contents/MacOS/liuying\""
+echo "  rm -rf \"/Applications/留影.app\""
+echo "  ditto \"$TARGET\" \"/Applications/留影.app\""
+echo "  open \"/Applications/留影.app\""
 echo ""
 echo "命令行工具："
-echo "  \"/Applications/流影.app/Contents/MacOS/liuyingctl\" doctor"
+echo "  \"/Applications/留影.app/Contents/MacOS/liuyingctl\" doctor"

@@ -94,6 +94,40 @@ final class URLExtractorTests: XCTestCase {
     }
 }
 
+final class ShareLinkTransportTests: XCTestCase {
+    func testRoundTripsURLWithQueryAndFragment() throws {
+        let target = "https://example.com/watch?v=a%20b&list=1#t=3"
+        let url = try XCTUnwrap(ShareLinkTransport.makeURL(text: "看看这个 \(target)"))
+        XCTAssertEqual(url.scheme, "liuying")
+        XCTAssertEqual(url.host, "share")
+        XCTAssertEqual(ShareLinkTransport.text(from: url), target)
+    }
+
+    func testCarriesMultipleURLsFromSharedText() throws {
+        let text = "https://b23.tv/abc123\nhttps://example.com/video/2"
+        let url = try XCTUnwrap(ShareLinkTransport.makeURL(text: text))
+        XCTAssertEqual(ShareLinkTransport.text(from: url), text)
+    }
+
+    func testRejectsInvalidTransportURLs() {
+        let target = "https%3A%2F%2Fexample.com%2Fvideo"
+        let invalid = [
+            "liuying://other/share?url=\(target)",
+            "https://share/share?url=\(target)",
+            "liuying://share/other?url=\(target)",
+            "liuying://share?url=file%3A%2F%2F%2Fetc%2Fpasswd",
+            "liuying://share?url=\(target)&url=\(target)",
+            "liuying://share",
+            "liuying://user@share/share?url=\(target)",
+            "liuying://share:123/share?url=\(target)",
+            "liuying://share/share?url=\(target)#fragment",
+        ]
+        for value in invalid {
+            XCTAssertNil(ShareLinkTransport.text(from: URL(string: value)!), value)
+        }
+    }
+}
+
 final class CanonicalKeyTests: XCTestCase {
     func testExtractsBVFromAnyForm() {
         XCTAssertEqual(
@@ -126,6 +160,16 @@ final class CanonicalKeyTests: XCTestCase {
         // 旧版用 search 取前 12 个字符，更长的串按前缀识别，行为保持一致。
         XCTAssertEqual(CanonicalKey.localKey("https://www.bilibili.com/video/BV1GJ411x7h7x"), "BV1GJ411x7h7")
     }
+
+    func testAudioOnlyKeySeparatesBilibiliModesOnly() {
+        let biliURL = "https://www.bilibili.com/video/BV1GJ411x7h7?p=2"
+        XCTAssertEqual(CanonicalKey.audioOnlyKey("BV1GJ411x7h7#p2", url: biliURL, audioOnly: false), "BV1GJ411x7h7#p2")
+        XCTAssertEqual(CanonicalKey.audioOnlyKey("BV1GJ411x7h7#p2", url: biliURL, audioOnly: true), "BV1GJ411x7h7#p2#audio")
+        XCTAssertEqual(
+            CanonicalKey.audioOnlyKey("123", url: "https://x.com/i/status/123", audioOnly: true),
+            "123"
+        )
+    }
 }
 
 final class BiliDlArgsTests: XCTestCase {
@@ -138,10 +182,10 @@ final class BiliDlArgsTests: XCTestCase {
             downloadDir: "/Downloads/Bilibili",
             workDir: "/support/work/task-7",
             authFileExists: false,
-            binaryPath: "/Applications/流影.app/Contents/MacOS/liuying-engine"
+            binaryPath: "/Applications/留影.app/Contents/MacOS/liuying-engine"
         )
         XCTAssertEqual(args, [
-            "/Applications/流影.app/Contents/MacOS/liuying-engine",
+            "/Applications/留影.app/Contents/MacOS/liuying-engine",
             "--batch",
             url,
             "-d", "/Downloads/Bilibili",
@@ -157,6 +201,29 @@ final class BiliDlArgsTests: XCTestCase {
             "--no-subtitle",
             "--no-cover",
         ])
+    }
+
+    func testAudioOnlyAddsFlagForBilibili() {
+        var config = BiliDlConfig()
+        config.audioOnly = true
+        let args = BiliDlArgs.build(config: config, url: url, downloadDir: "/d", binaryPath: "liuying-engine")
+        XCTAssertTrue(args.contains("-audio-only"))
+    }
+
+    func testAudioOnlyDoesNotAddFlagForOtherEmbeddedSites() {
+        var config = BiliDlConfig()
+        config.audioOnly = true
+        let otherURLs = [
+            "https://x.com/i/status/123",
+            "https://www.xiaohongshu.com/explore/abcdefabcdefabcdefabcdef",
+            "https://www.douyin.com/video/123456789012345678",
+        ]
+        for otherURL in otherURLs {
+            let args = BiliDlArgs.build(
+                config: config, url: otherURL, downloadDir: "/d", binaryPath: "liuying-engine"
+            )
+            XCTAssertFalse(args.contains("-audio-only"), otherURL)
+        }
     }
 
     func testAllTogglesInverted() {
@@ -546,6 +613,13 @@ final class LibraryPathTests: XCTestCase {
         XCTAssertEqual(item?.container, "mkv")
     }
 
+    func testParsesFLACAudio() {
+        let item = parse("UP/无损音频.FLAC")
+        XCTAssertEqual(item?.owner, "UP")
+        XCTAssertEqual(item?.title, "无损音频")
+        XCTAssertEqual(item?.container, "flac")
+    }
+
     func testParsesFullWidthPunctuationInTitle() {
         let item = parse("萌爱moi/四种风格一次看够！：全角「测试」.mp4")
         XCTAssertEqual(item?.title, "四种风格一次看够！：全角「测试」")
@@ -612,6 +686,7 @@ final class ConfigTests: XCTestCase {
         XCTAssertTrue(config.notify)
         XCTAssertEqual(config.biliDL.videoQuality, 127)
         XCTAssertEqual(config.biliDL.audioQuality, 30_280)
+        XCTAssertFalse(config.biliDL.audioOnly)
         XCTAssertEqual(config.biliDL.vcodec, "av1:copy")
         XCTAssertEqual(config.biliDL.vcodecPriority, ["av1", "hevc", "avc"])
         XCTAssertEqual(config.biliDL.outputFormat, "mp4")
@@ -638,7 +713,7 @@ final class ConfigTests: XCTestCase {
           "other_backend": "yutto",
           "notify": false,
           "yutto": {
-            "binary": "/Applications/流影.app/Contents/MacOS/liuying-engine",
+            "binary": "/Applications/留影.app/Contents/MacOS/liuying-engine",
             "video_quality": 120,
             "vcodec_priority": ["hevc", "av1", "avc"],
             "extra_args": ["-x", "auto"]
@@ -652,7 +727,7 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config.bilibiliBackend, .downie)
         XCTAssertEqual(config.otherBackend, .biliDL)
         XCTAssertFalse(config.notify)
-        XCTAssertEqual(config.biliDL.binary, "/Applications/流影.app/Contents/MacOS/liuying-engine")
+        XCTAssertEqual(config.biliDL.binary, "/Applications/留影.app/Contents/MacOS/liuying-engine")
         XCTAssertEqual(config.biliDL.videoQuality, 120)
         XCTAssertEqual(config.biliDL.vcodecPriority, ["hevc", "av1", "avc"])
         XCTAssertEqual(config.biliDL.extraArgs, ["-x", "auto"])
@@ -660,6 +735,7 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config.downie.postprocessing, "audio")
         // 未出现的键保持默认
         XCTAssertEqual(config.biliDL.audioQuality, 30_280)
+        XCTAssertFalse(config.biliDL.audioOnly)
         XCTAssertTrue(config.biliDL.downloadAllPages)
     }
 
@@ -679,6 +755,7 @@ final class ConfigTests: XCTestCase {
         config.watchFile = "/tmp/links.txt"
         config.pollInterval = 60
         config.biliDL.extraArgs = ["--proxy", "auto"]
+        config.biliDL.audioOnly = true
         config.biliDL.outputContainers = ["av1": "mkv"]
         let decoded = try AppConfig.decode(fromJSON: config.encodedJSON())
         XCTAssertEqual(decoded, config)
@@ -1032,7 +1109,26 @@ final class P1RegressionTests: XCTestCase {
         XCTAssertNotNil(outcome.error, "超时/没权限不能伪装成空库")
     }
 
-    /// 手动添加必须能区分「没识别到」「全部重复」「新增 N 条」。
+    func testAddSharedMarksTaskSourceAsShare() async throws {
+        let directory = NSTemporaryDirectory() + "liuying-shared-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let linkFile = (directory as NSString).appendingPathComponent("links.txt")
+        try Data().write(to: URL(fileURLWithPath: linkFile))
+
+        var config = AppConfig()
+        config.watchFile = linkFile
+        config.notify = false
+        let store = try TaskStore(path: (directory as NSString).appendingPathComponent("state.db"))
+        let engine = Engine(store: store, config: config)
+
+        let result = await engine.addShared(text: "https://www.bilibili.com/video/BV1GJ411x7h7")
+        XCTAssertEqual(result.added, 1)
+        XCTAssertNil(result.failure)
+        let recent = try await store.recent(limit: 1)
+        XCTAssertEqual(recent.first?.source, .share)
+    }
+
     func testAddManualReportsParsedAddedAndDuplicates() async throws {
         let directory = NSTemporaryDirectory() + "liuying-manual-\(UUID().uuidString)"
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
@@ -1151,6 +1247,36 @@ final class P2RegressionTests: XCTestCase {
         XCTAssertEqual(removed, 2)
         let remainingKeys = try await store.knownKeys()
         XCTAssertTrue(remainingKeys.isEmpty, "撤销后去重键也要释放")
+    }
+
+    /// 下载期间的进度 ticker 不查库，只从 snapshot 拷贝投影。
+    /// stats/recent 必须随 publish 缓存进 snapshot，否则每次进度发布都会把
+    /// 队列数据抹空，UI 在「有任务」和「队列为空」之间来回闪。
+    func testPublishCachesQueueDataForProgressOnlyUpdates() async throws {
+        let directory = NSTemporaryDirectory() + "liuying-publish-cache-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+
+        var config = AppConfig()
+        config.notify = false
+        let store = try TaskStore(path: (directory as NSString).appendingPathComponent("state.db"))
+        _ = try await store.add(NewTask(
+            rawURL: "https://example.com/v/1",
+            taskKey: "key-1",
+            source: .manual
+        ))
+        let engine = Engine(store: store, config: config)
+        let box = SnapshotBox()
+        await engine.setSnapshotSink { box.set($0) }
+        await engine.refreshSnapshot()
+
+        XCTAssertEqual(box.snapshot.recent.count, 1)
+        XCTAssertEqual(box.snapshot.stats[.pending], 1)
+
+        // 进度 ticker 直接从 actor 内部的 snapshot 拷贝，缓存缺失就会发布空队列。
+        let cached = await engine.snapshot
+        XCTAssertEqual(cached.recent.count, 1, "快照缓存必须保留队列数据")
+        XCTAssertEqual(cached.stats[.pending], 1, "快照缓存必须保留状态统计")
     }
 
     func testShowMoreHistoryExpandsSnapshotLimit() async throws {

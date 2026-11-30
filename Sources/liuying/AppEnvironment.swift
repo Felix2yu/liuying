@@ -122,6 +122,9 @@ final class AppEnvironment {
             )
             // 初始配置也要同步：Engine 自己读 config.notify，但 poller 是独立实例。
             await poller.setNotifyEnabled(configStore.config.notify)
+            await poller.setAudioOnly(
+                configStore.config.biliDL.audioOnly && configStore.config.bilibiliBackend == .biliDL
+            )
 
             let engine = Engine(
                 store: store,

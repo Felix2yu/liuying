@@ -8,6 +8,7 @@ let package = Package(
     products: [
         .executable(name: "liuying", targets: ["liuying"]),
         .executable(name: "liuyingctl", targets: ["liuyingctl"]),
+        .executable(name: "LiuYingShareExtension", targets: ["LiuYingShareExtension"]),
         .library(name: "LiuYingCore", targets: ["LiuYingCore"]),
     ],
     targets: [
@@ -25,6 +26,11 @@ let package = Package(
             name: "liuyingctl",
             dependencies: ["LiuYingCore"],
             path: "Sources/liuyingctl"
+        ),
+        .executableTarget(
+            name: "LiuYingShareExtension",
+            dependencies: ["LiuYingCore"],
+            path: "Sources/LiuYingShareExtension"
         ),
         .testTarget(
             name: "LiuYingCoreTests",

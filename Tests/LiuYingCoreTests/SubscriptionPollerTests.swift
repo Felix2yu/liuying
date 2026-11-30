@@ -229,6 +229,24 @@ final class SubscriptionPollerTests: XCTestCase {
         XCTAssertEqual(keys, ["BV1a", "BV1b"])
     }
 
+    func testAudioAndVideoModesHaveSeparateTaskKeys() async throws {
+        let id = try await addSubscription()
+        installServer(videos: [("BV1a", "A", 1_760_000_000)])
+
+        await poller.setAudioOnly(true)
+        let audioAdded = await poller.importRecent(subscriptionID: id, count: 1)
+        XCTAssertEqual(audioAdded, 1)
+        await poller.setAudioOnly(true)
+        let audioDuplicate = await poller.importRecent(subscriptionID: id, count: 1)
+        XCTAssertEqual(audioDuplicate, 0)
+        await poller.setAudioOnly(false)
+        let videoAdded = await poller.importRecent(subscriptionID: id, count: 1)
+        XCTAssertEqual(videoAdded, 1)
+
+        let keys = try await taskStore.knownKeys()
+        XCTAssertEqual(keys, ["BV1a", "BV1a#audio"])
+    }
+
     /// 回归：旧实现用整页最新时间推进水位，会把未导入但更新的稿件永久挡在增量轮询之外。
     func testImportRecentDoesNotSkipNewerUnimportedVideos() async throws {
         let id = try await addSubscription()

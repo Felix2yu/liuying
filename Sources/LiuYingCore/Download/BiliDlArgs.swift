@@ -48,6 +48,9 @@ public enum BiliDlArgs {
         if config.audioQuality != 0 {
             args += ["-aq", String(config.audioQuality)]
         }
+        if config.audioOnly, URLExtractor.isBilibiliHost(url) {
+            args.append("-audio-only")
+        }
         if !config.vcodec.isEmpty {
             args += ["--vcodec", config.vcodec]
         }

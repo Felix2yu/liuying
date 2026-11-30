@@ -89,7 +89,7 @@ public actor Engine {
     private var subscriptionPoller: SubscriptionPoller?
     private var lastSubscriptionPoll: Date?
 
-    private var snapshot = EngineSnapshot()
+    private(set) var snapshot = EngineSnapshot()
     private var sink: SnapshotSink?
     private var loopTask: Task<Void, Never>?
     private var paused = false
@@ -136,6 +136,9 @@ public actor Engine {
         await linkSource.reconfigure(configuredPath: newConfig.watchFile)
         await biliClient.updateSessdata(Self.resolveSessdata(newConfig))
         await subscriptionPoller?.setNotifyEnabled(newConfig.notify)
+        await subscriptionPoller?.setAudioOnly(
+            newConfig.biliDL.audioOnly && newConfig.bilibiliBackend == .biliDL
+        )
         // 间隔从 1 小时改成 5 秒不该再等满当前这一轮。
         tickRequested = true
     }
@@ -292,12 +295,16 @@ public actor Engine {
         var known = try await store.knownKeys()
         var outcome = EnqueueOutcome()
         for url in urls {
-            let key = await keyResolver.key(for: url)
+            let canonicalKey = await keyResolver.key(for: url)
+            let key = CanonicalKey.audioOnlyKey(
+                canonicalKey, url: url,
+                audioOnly: config.biliDL.audioOnly && config.bilibiliBackend == .biliDL
+            )
             guard !known.contains(key) else {
                 outcome.duplicates += 1
                 continue
             }
-            let video = metadata[key]
+            let video = metadata[canonicalKey]
             let newTask = NewTask(
                 rawURL: url,
                 taskKey: key,
@@ -328,17 +335,26 @@ public actor Engine {
     /// 返回明细而不是一个 Int —— 0 可能是「没识别到」「全部重复」或「写库失败」。
     @discardableResult
     public func addManual(text: String) async -> ManualAddResult {
+        await add(text: text, source: .manual)
+    }
+
+    @discardableResult
+    public func addShared(text: String) async -> ManualAddResult {
+        await add(text: text, source: .share)
+    }
+
+    private func add(text: String, source: TaskSource) async -> ManualAddResult {
         let urls = URLExtractor.extract(from: text)
         guard !urls.isEmpty else { return ManualAddResult() }
         do {
-            let outcome = try await enqueue(urls: urls, source: .manual)
+            let outcome = try await enqueue(urls: urls, source: source)
             await publish()
             return ManualAddResult(
                 parsed: urls.count, added: outcome.added, duplicates: outcome.duplicates,
                 addedIDs: outcome.addedIDs
             )
         } catch {
-            Log.error("手动添加入队失败：\(error)")
+            Log.error("\(source.displayName)添加入队失败：\(error)")
             return ManualAddResult(parsed: urls.count, failure: error.localizedDescription)
         }
     }
@@ -909,19 +925,24 @@ public actor Engine {
     }
 
     private func publish() async {
+        // 查库结果必须缓存回 snapshot：下载期间进度 ticker 每 500ms 只调
+        // publishProgress()，而它是从 snapshot 拷贝投影的。stats/recent 不在这里
+        // 缓存的话，每次进度发布都会把队列数据抹成空，UI 在「有任务」和
+        // 「队列为空」之间来回闪（实机复现：队列页与左下角状态约 0.5s/1s 交替）。
+        if let stats = try? await store.stats() { snapshot.stats = stats }
+        // 多查一条判断是否还有更旧记录，避免「刚好取满」被误判成还有更多。
+        if let recent = try? await store.recent(limit: recentLimit + 1) {
+            snapshot.recentTruncated = recent.count > recentLimit
+            snapshot.recent = Array(recent.prefix(recentLimit))
+        }
+        snapshot.recentLimit = recentLimit
+
         var next = snapshot
         next.isPaused = paused
         next.syncEnabled = config.dedupSync
         next.pendingPruneCount = pendingPrune.count
         next.currentLog = logTail.snapshot
-        if let stats = try? await store.stats() { next.stats = stats }
-        // 多查一条判断是否还有更旧记录，避免「刚好取满」被误判成还有更多。
-        if let recent = try? await store.recent(limit: recentLimit + 1) {
-            next.recentTruncated = recent.count > recentLimit
-            next.recent = Array(recent.prefix(recentLimit))
-        }
-        next.recentLimit = recentLimit
-        // next 只是一次性投影，绝不能写回 snapshot：
+        // 只把上面两个查库字段合并回了 snapshot，绝不能把整个 next 写回：
         // publish 会在 store.stats()/recent() 上挂起，期间 start()、runRound()、
         // finish() 等会直接改 snapshot（isRunning / lastRoundAt / libraryRevision…）；
         // 写回旧拷贝会把这些改动全部抹掉（实机表现为引擎明明在轮询，菜单却显示「引擎未运行」）。

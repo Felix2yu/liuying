@@ -65,6 +65,16 @@ public struct BiliDlBackend: DownloadBackend {
         self.timeout = timeout
     }
 
+    /// 站点登录凭据注入成进程环境变量；引擎按站点读取（X_AUTH_TOKEN / X_CT0 / XHS_WEB_SESSION / XHS_A1 等），
+    /// 未声明的环境变量会被引擎忽略，不影响 B 站等已有凭据。
+    private var siteAuthEnv: [String: String] {
+        var env: [String: String] = [:]
+        for item in config.siteAuths {
+            env[item.envName] = item.envValue
+        }
+        return env
+    }
+
     public func download(
         url: String,
         workDir: String,
@@ -102,7 +112,7 @@ public struct BiliDlBackend: DownloadBackend {
         let result = await Subprocess.run(
             executable: binary,
             arguments: Array(args.dropFirst()),
-            environment: Subprocess.environment(),
+            environment: Subprocess.environment(extra: siteAuthEnv),
             // CWD 设为 workDir：与 yutto 时代的约定保持一致（旧版会读 ./yutto.toml）；
             // liuying-engine 的产物一律落在 -d，不读 CWD 配置，但保留此约定便于排查。
             currentDirectory: workDir,

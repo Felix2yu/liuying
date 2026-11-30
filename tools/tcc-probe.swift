@@ -155,7 +155,7 @@ final class ProbeDelegate: NSObject, NSApplicationDelegate {
     let textView = NSTextView()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        window.title = "流影 · iCloud 权限探针"
+        window.title = "留影 · iCloud 权限探针"
         let content = NSView(frame: window.contentView!.bounds)
         content.autoresizingMask = [.width, .height]
         window.contentView = content

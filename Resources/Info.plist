@@ -16,10 +16,21 @@
     <string>im.yufei.liuying</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>im.yufei.liuying.share</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>liuying</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleName</key>
-    <string>流影</string>
+    <string>留影</string>
     <key>CFBundleDisplayName</key>
-    <string>流影</string>
+    <string>留影</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

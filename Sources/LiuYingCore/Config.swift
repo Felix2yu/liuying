@@ -32,11 +32,34 @@ public enum BackendKind: String, Codable, Sendable, CaseIterable {
 }
 
 /// liuying-engine 段配置。默认值对齐原 yutto 的 DEFAULT_CONFIG，liuying-engine 接受同一套 argv。
+/// 非 B 站站点的登录凭据（Mac 侧入口）。
+///
+/// 引擎侧已支持两套凭据来源：auth.toml 里按站点 profile 的 cookie，以及按站点读环境变量
+/// （X_AUTH_TOKEN / X_CT0 / XHS_WEB_SESSION / XHS_A1 等）。这里把 Mac 可直接编辑的条目
+/// 存进配置，下载时注入到 liuying-engine 进程环境，由引擎按站点取到。
+public struct SiteAuth: Codable, Sendable, Equatable, Identifiable {
+    /// 站点标识，与引擎 site.Adapter.Site() 一致（x / xiaohongshu / douyin）。
+    public var site: String
+    /// 注入的环境变量名。引擎只认已声明的映射，未知名会被忽略。
+    public var envName: String
+    /// 环境变量值。
+    public var envValue: String
+    /// 行唯一标识：由站点派生，用于 ForEach 的 id。
+    public var id: String { "site-\(site)" }
+
+    public init(site: String, envName: String, envValue: String) {
+        self.site = site
+        self.envName = envName
+        self.envValue = envValue
+    }
+}
+
 public struct BiliDlConfig: Codable, Sendable, Equatable {
     /// 留空 / 默认名都优先用 .app 内嵌的 liuying-engine；填绝对路径可覆盖。
     public var binary = "liuying-engine"
     public var videoQuality = 127
     public var audioQuality = 30_280
+    public var audioOnly = false
     public var vcodec = "av1:copy"
     public var vcodecPriority = ["av1", "hevc", "avc"]
     public var outputFormat = "mp4"
@@ -49,6 +72,8 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
     public var authFile = "~/.config/yutto/auth.toml"
     public var authProfile = "default"
     public var extraArgs: [String] = []
+    /// 非 B 站站点（X / 小红书 / 抖音）的登录凭据，下载时注入引擎进程环境。
+    public var siteAuths: [SiteAuth] = []
     /// 最终封装容器按视频编码决定；无损音轨装不进 mp4/mov 时会退回 mkv。
     public var outputContainers = ["av1": "mkv", "hevc": "mov", "avc": "mp4"]
 
@@ -58,6 +83,7 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
         case binary
         case videoQuality = "video_quality"
         case audioQuality = "audio_quality"
+        case audioOnly = "audio_only"
         case vcodec
         case vcodecPriority = "vcodec_priority"
         case outputFormat = "output_format"
@@ -69,6 +95,7 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
         case authFile = "auth_file"
         case authProfile = "auth_profile"
         case extraArgs = "extra_args"
+        case siteAuths = "site_auths"
         case outputContainers = "output_containers"
     }
 
@@ -79,6 +106,7 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
         binary = c.value(.binary, d.binary)
         videoQuality = c.value(.videoQuality, d.videoQuality)
         audioQuality = c.value(.audioQuality, d.audioQuality)
+        audioOnly = c.value(.audioOnly, d.audioOnly)
         vcodec = c.value(.vcodec, d.vcodec)
         vcodecPriority = c.value(.vcodecPriority, d.vcodecPriority)
         outputFormat = c.value(.outputFormat, d.outputFormat)
@@ -90,6 +118,7 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
         authFile = c.value(.authFile, d.authFile)
         authProfile = c.value(.authProfile, d.authProfile)
         extraArgs = c.value(.extraArgs, d.extraArgs)
+        siteAuths = c.value(.siteAuths, d.siteAuths)
         outputContainers = c.value(.outputContainers, d.outputContainers)
     }
 }

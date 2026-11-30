@@ -18,6 +18,7 @@ public actor SubscriptionPoller {
     private let client: BiliClient
     private let notifier: any EngineNotifying
     private var notifyEnabled = true
+    private var audioOnly = false
     static let errorThreshold = 3
 
     public init(
@@ -35,6 +36,10 @@ public actor SubscriptionPoller {
     /// 由 Engine.updateConfig 转发「发送通知」开关，保证订阅熔断提示也受控。
     public func setNotifyEnabled(_ enabled: Bool) {
         notifyEnabled = enabled
+    }
+
+    public func setAudioOnly(_ enabled: Bool) {
+        audioOnly = enabled
     }
 
     /// 轮询所有启用的订阅，返回新入队总数。
@@ -152,7 +157,9 @@ public actor SubscriptionPoller {
         for video in videos {
             let task = NewTask(
                 rawURL: video.pageURL,
-                taskKey: video.bvid,
+                taskKey: CanonicalKey.audioOnlyKey(
+                    video.bvid, url: video.pageURL, audioOnly: audioOnly
+                ),
                 source: .subscription,
                 subscriptionID: subscription.id,
                 bvid: video.bvid,

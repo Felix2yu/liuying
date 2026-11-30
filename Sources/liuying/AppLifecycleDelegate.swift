@@ -14,6 +14,8 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     private var wakeObserver: NSObjectProtocol?
     private var windowObserver: NSObjectProtocol?
     private var isTerminating = false
+    private var pendingSharedLinks: [String] = []
+    private var isDrainingSharedLinks = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 菜单栏应用的常态：不占 Dock。用户显式开启 Dock 显示时保持 .regular。
@@ -55,6 +57,51 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             await AppEnvironment.shared.bootstrap()
             await Notifier.shared.requestAuthorizationIfNeeded()
+            drainPendingSharedLinks()
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let text = ShareLinkTransport.text(from: url) else {
+                Log.warning("忽略无效的分享链接：\(url.absoluteString)")
+                continue
+            }
+            pendingSharedLinks.append(text)
+        }
+        drainPendingSharedLinks()
+    }
+
+    private func drainPendingSharedLinks() {
+        guard !isDrainingSharedLinks else { return }
+        isDrainingSharedLinks = true
+        Task { @MainActor in
+            let env = AppEnvironment.shared
+            await env.bootstrap()
+            guard let engine = env.engine else {
+                isDrainingSharedLinks = false
+                env.feedback.show(env.startupError.map { "分享链接添加失败：\($0)" } ?? "引擎还没启动完成")
+                return
+            }
+
+            while !pendingSharedLinks.isEmpty {
+                let text = pendingSharedLinks.removeFirst()
+                WindowRouter.shared.request(.queue)
+                env.feedback.show("正在添加分享的链接…")
+                let outcome = await engine.addShared(text: text)
+                if let failure = outcome.failure {
+                    env.feedback.show("分享链接添加失败：\(failure)")
+                } else if outcome.added == 0 {
+                    env.feedback.show("识别到 \(outcome.parsed) 条分享链接，都已经在队列或历史里了")
+                } else {
+                    let extra = outcome.duplicates > 0 ? "，跳过 \(outcome.duplicates) 条重复" : ""
+                    env.feedback.show("已从分享加入 \(outcome.added) 条下载\(extra)", undoIDs: outcome.addedIDs)
+                }
+                await engine.tickNow()
+            }
+
+            isDrainingSharedLinks = false
+            if !pendingSharedLinks.isEmpty { drainPendingSharedLinks() }
         }
     }
 
