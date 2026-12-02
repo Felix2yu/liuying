@@ -1,0 +1,85 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 构建与打包
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      # build-app.sh 从 ENGINE_SRC 编译内嵌引擎；CI 里把引擎仓库放在
+      # 工作区的 liuying-engine/ 下，并用绝对路径传给脚本。
+      - name: Checkout liuying-engine
+        uses: actions/checkout@v7
+        with:
+          repository: Felix2yu/liuying-engine
+          path: liuying-engine
+
+      - name: Use the newest installed Xcode
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode*.app' -print | sort -V | tail -1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          xcodebuild -version
+          swift --version
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: liuying-engine/go.mod
+          cache-dependency-path: liuying-engine/go.sum
+
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            .build/checkouts
+            .build/repositories
+            .build/artifacts
+            ~/.swiftpm
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: swiftpm-${{ runner.os }}-
+
+      - name: Build and test
+        run: |
+          swift build -Xswiftc -disable-sandbox
+          swift test -Xswiftc -disable-sandbox
+
+      - name: Build app bundle
+        env:
+          ENGINE_SRC: ${{ github.workspace }}/liuying-engine
+        run: ./build-app.sh
+
+      - name: Verify and package
+        run: |
+          APP=".build/release/留影.app"
+          test -d "$APP" || { echo "找不到 留影.app 产物" >&2; exit 1; }
+          test -x "$APP/Contents/MacOS/liuying" || { echo "缺少主程序" >&2; exit 1; }
+          test -x "$APP/Contents/MacOS/liuying-engine" || { echo "缺少内嵌引擎" >&2; exit 1; }
+          test -d "$APP/Contents/PlugIns/LiuYingShareExtension.appex" || { echo "缺少分享扩展" >&2; exit 1; }
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$APP" \
+            ".build/release/留影-${GITHUB_SHA::7}.zip"
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: liuying-app-${{ github.sha }}
+          path: .build/release/*.zip
+          if-no-files-found: error
+          retention-days: 14
