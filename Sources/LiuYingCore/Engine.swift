@@ -295,7 +295,15 @@ public actor Engine {
         var known = try await store.knownKeys()
         var outcome = EnqueueOutcome()
         for url in urls {
-            let canonicalKey = await keyResolver.key(for: url)
+            // t.bilibili.com 动态短链：先换成投稿 URL 再算去重键/bvid。
+            // rawURL 仍存用户原始链接（links.txt 清理与展示都认它）；失败则退回原样，
+            // 与 b23.tv 解析失败时「宁可多下一次也不丢链接」同一策略。
+            var keySource = url
+            if let dynamicID = CanonicalKey.dynamicID(in: url),
+               let bv = try? await biliClient.dynamicVideoBVID(id: dynamicID) {
+                keySource = "https://www.bilibili.com/video/\(bv)"
+            }
+            let canonicalKey = await keyResolver.key(for: keySource)
             let key = CanonicalKey.audioOnlyKey(
                 canonicalKey, url: url,
                 audioOnly: config.biliDL.audioOnly && config.bilibiliBackend == .biliDL
@@ -311,7 +319,7 @@ public actor Engine {
                 source: source,
                 subscriptionID: subscriptionID,
                 // bvid 只能是纯 BV/av 号；localKey 会带分 P 后缀，不能喂给 API。
-                bvid: video?.bvid ?? CanonicalKey.videoID(in: url),
+                bvid: video?.bvid ?? CanonicalKey.videoID(in: keySource),
                 title: video?.title,
                 pubdate: video?.created
             )

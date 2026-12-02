@@ -54,6 +54,16 @@ public enum CanonicalKey {
         }
         return "BV" + ns.substring(with: match.range(at: 1))
     }
+
+    /// `t.bilibili.com/<数字>` 动态短链的动态 ID。路径必须是纯数字，
+    /// 其它 t.bilibili.com 路径（活动页等）返回 nil。
+    public static func dynamicID(in text: String) -> String? {
+        guard let components = URLComponents(string: text),
+              components.host?.lowercased() == "t.bilibili.com" else { return nil }
+        let id = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+        return id
+    }
 }
 
 /// 短链需要跟一次重定向才能拿到 BV。带缓存，避免同一轮里重复请求。

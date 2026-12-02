@@ -30,7 +30,14 @@ let package = Package(
         .executableTarget(
             name: "LiuYingShareExtension",
             dependencies: ["LiuYingCore"],
-            path: "Sources/LiuYingShareExtension"
+            path: "Sources/LiuYingShareExtension",
+            // appex 必须以 Foundation 的 _NSExtensionMain 入口启动（Xcode 产品类型
+            // com.apple.product-type.app-extension 会设 LD_ENTRY_POINT=_NSExtensionMain）。
+            // SwiftPM 默认生成的 main 直接 return 0，进程拉起即退，宿主会报
+            // Hub connection error 4097 / must have pid，分享菜单完全无反应。
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])
+            ]
         ),
         .testTarget(
             name: "LiuYingCoreTests",

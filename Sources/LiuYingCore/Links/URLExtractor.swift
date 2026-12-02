@@ -26,7 +26,11 @@ public enum URLExtractor {
     ]
 
     /// B 站主机的精确白名单。
-    static let bilibiliHosts: Set<String> = ["b23.tv", "www.bilibili.com", "bilibili.com", "bilibili.tv"]
+    /// `t.bilibili.com` 是动态短链（`/127…` 数字 ID），没有 BV 号，需走 web-dynamic API 解析；
+    /// `m.bilibili.com` 不在列——移动端页与内嵌引擎选流不兼容，仍交给其它后端。
+    static let bilibiliHosts: Set<String> = [
+        "b23.tv", "www.bilibili.com", "bilibili.com", "bilibili.tv", "t.bilibili.com",
+    ]
 
     static let regex: NSRegularExpression = {
         // 模式是常量字面量，构造失败属于编译期错误之外的意外，用 force-try 暴露。

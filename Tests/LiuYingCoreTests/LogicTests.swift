@@ -48,6 +48,7 @@ final class URLExtractorTests: XCTestCase {
         XCTAssertTrue(URLExtractor.isBilibiliHost("https://www.bilibili.com/video/BV1GJ411x7h7"))
         XCTAssertTrue(URLExtractor.isBilibiliHost("https://bilibili.com/x"))
         XCTAssertTrue(URLExtractor.isBilibiliHost("https://bilibili.tv/zh/x"))
+        XCTAssertTrue(URLExtractor.isBilibiliHost("https://t.bilibili.com/1276791191865655317"))
         XCTAssertFalse(URLExtractor.isBilibiliHost("https://m.bilibili.com/video/BV1"))
         XCTAssertFalse(URLExtractor.isBilibiliHost("https://www.xiaohongshu.com/explore/abc"))
         XCTAssertFalse(URLExtractor.isBilibiliHost("https://evil.com/bilibili.com"))
@@ -145,6 +146,23 @@ final class CanonicalKeyTests: XCTestCase {
 
     func testShortLinkHasNoLocalKey() {
         XCTAssertNil(CanonicalKey.localKey("https://b23.tv/abc123"))
+    }
+
+    func testDynamicIDExtraction() {
+        XCTAssertEqual(
+            CanonicalKey.dynamicID(in: "https://t.bilibili.com/1276791191865655317"),
+            "1276791191865655317"
+        )
+        XCTAssertEqual(
+            CanonicalKey.dynamicID(in: "https://t.bilibili.com/1276791191865655317?share_source=copy"),
+            "1276791191865655317"
+        )
+        // 非纯数字路径（活动页等）与非动态域名都不认。
+        XCTAssertNil(CanonicalKey.dynamicID(in: "https://t.bilibili.com/blackboard/foo"))
+        XCTAssertNil(CanonicalKey.dynamicID(in: "https://www.bilibili.com/1276791191865655317"))
+        XCTAssertNil(CanonicalKey.dynamicID(in: "https://evil.com/t.bilibili.com/123"))
+        // 动态链接本地抠不出 BV，去重键要靠 API 解析。
+        XCTAssertNil(CanonicalKey.localKey("https://t.bilibili.com/1276791191865655317"))
     }
 
     func testBVIDExtractionFromRedirectTarget() {
@@ -785,6 +803,8 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config.backend(for: "https://www.bilibili.com/video/BV1GJ411x7h7"), .biliDL)
         XCTAssertEqual(config.backend(for: "https://b23.tv/abc123"), .biliDL)
         XCTAssertEqual(config.backend(for: "https://bilibili.tv/zh/video/BV1GJ411x7h7"), .biliDL)
+        // 动态短链也走内嵌引擎（引擎 ParseInput 会调 web-dynamic API 换 BV）。
+        XCTAssertEqual(config.backend(for: "https://t.bilibili.com/1276791191865655317"), .biliDL)
 
         // X 由内嵌引擎处理（syndication + HLS），不再交给 Downie。
         XCTAssertEqual(config.backend(for: "https://x.com/i/status/1"), .biliDL)

@@ -206,6 +206,41 @@ public actor BiliClient {
         )
     }
 
+    /// `t.bilibili.com/<id>` 动态 → 视频 BV 号。动态页是 SPA、无重定向，
+    /// 只能走 `x/polymer/web-dynamic/v1/detail`（需 WBI 签名）。
+    /// 非投稿类动态（纯文字/图片等）返回 nil，由调用方决定报错文案。
+    public func dynamicVideoBVID(id: String) async throws -> String? {
+        try await ensureBuvid()
+        let keys = try await navKeys()
+        let mixin = WBISigner.mixinKey(imgKey: keys.img, subKey: keys.sub)
+        let query = WBISigner.sign(params: ["id": id], mixinKey: mixin)
+        let data = try dataObject(
+            try await request(
+                "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail?" + query,
+                referer: "https://www.bilibili.com/"
+            )
+        )
+        guard let item = data["item"] as? [String: Any] else { return nil }
+        // 投稿动态：modules.module_dynamic.major.archive.bvid
+        if let modules = item["modules"] as? [String: Any],
+           let moduleDynamic = modules["module_dynamic"] as? [String: Any],
+           let major = moduleDynamic["major"] as? [String: Any],
+           let archive = major["archive"] as? [String: Any],
+           let bvid = archive["bvid"] as? String, !bvid.isEmpty {
+            return bvid
+        }
+        // 转发动态：视频在 orig 里。
+        if let orig = item["orig"] as? [String: Any],
+           let modules = orig["modules"] as? [String: Any],
+           let moduleDynamic = modules["module_dynamic"] as? [String: Any],
+           let major = moduleDynamic["major"] as? [String: Any],
+           let archive = major["archive"] as? [String: Any],
+           let bvid = archive["bvid"] as? String, !bvid.isEmpty {
+            return bvid
+        }
+        return nil
+    }
+
     /// 确保 cookie 里有 buvid3。`/x/frontend/finger/spi` 把 b_3 / b_4 放在**响应体**里
     /// （不是 Set-Cookie），所以必须自己写进 cookie 存储。
     private func ensureBuvid() async throws {
