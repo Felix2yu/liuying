@@ -58,11 +58,17 @@ public struct BiliDlBackend: DownloadBackend {
     private let config: BiliDlConfig
     private let downloadDir: String
     private let timeout: TimeInterval
+    /// 本任务的下载内容。由 Engine 从任务快照注入，不从全局配置读。
+    private let mediaMode: MediaMode
 
-    public init(config: BiliDlConfig, downloadDir: String, timeout: TimeInterval) {
+    public init(
+        config: BiliDlConfig, downloadDir: String, timeout: TimeInterval,
+        mediaMode: MediaMode = .video
+    ) {
         self.config = config
         self.downloadDir = downloadDir
         self.timeout = timeout
+        self.mediaMode = mediaMode
     }
 
     /// 站点登录凭据注入成进程环境变量；引擎按站点读取（X_AUTH_TOKEN / X_CT0 / XHS_WEB_SESSION / XHS_A1 等），
@@ -103,7 +109,8 @@ public struct BiliDlBackend: DownloadBackend {
             authFileExists: authExists,
             binaryPath: binary,
             resultPath: resultPath,
-            emitProgressJSON: true
+            emitProgressJSON: true,
+            mediaMode: mediaMode
         )
         Log.info("liuying-engine 开始下载：\(url)")
         Log.debug("命令：\(args.joined(separator: " "))")

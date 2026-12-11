@@ -13,7 +13,8 @@ public enum BiliDlArgs {
         authFileExists: Bool = false,
         binaryPath: String,
         resultPath: String? = nil,
-        emitProgressJSON: Bool = false
+        emitProgressJSON: Bool = false,
+        mediaMode: MediaMode = .video
     ) -> [String] {
         var args: [String] = [binaryPath]
 
@@ -48,7 +49,9 @@ public enum BiliDlArgs {
         if config.audioQuality != 0 {
             args += ["-aq", String(config.audioQuality)]
         }
-        if config.audioOnly, URLExtractor.isBilibiliHost(url) {
+        // 仅音频只对 B 站生效；模式由任务自身携带，不再读全局开关，
+        // 避免入队后改设置导致「去重键说音频、实际下成视频」。
+        if mediaMode == .audio, URLExtractor.isBilibiliHost(url) {
             args.append("-audio-only")
         }
         if !config.vcodec.isEmpty {

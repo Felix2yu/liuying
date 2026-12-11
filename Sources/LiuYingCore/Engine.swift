@@ -7,16 +7,19 @@ public struct ManualAddResult: Sendable, Equatable {
     public var duplicates: Int
     /// 本次真正插入的任务 id，用于「撤销本次添加」。
     public var addedIDs: [Int64]
+    /// 请求仅音频、但站点不支持而降级为视频+音频的条数。
+    public var audioDowngraded: Int
     public var failure: String?
 
     public init(
         parsed: Int = 0, added: Int = 0, duplicates: Int = 0,
-        addedIDs: [Int64] = [], failure: String? = nil
+        addedIDs: [Int64] = [], audioDowngraded: Int = 0, failure: String? = nil
     ) {
         self.parsed = parsed
         self.added = added
         self.duplicates = duplicates
         self.addedIDs = addedIDs
+        self.audioDowngraded = audioDowngraded
         self.failure = failure
     }
 }
@@ -26,11 +29,16 @@ public struct EnqueueOutcome: Sendable, Equatable {
     public var added: Int
     public var duplicates: Int
     public var addedIDs: [Int64]
+    /// 请求仅音频、但站点不支持而降级为视频+音频的条数。
+    public var audioDowngraded: Int
 
-    public init(added: Int = 0, duplicates: Int = 0, addedIDs: [Int64] = []) {
+    public init(
+        added: Int = 0, duplicates: Int = 0, addedIDs: [Int64] = [], audioDowngraded: Int = 0
+    ) {
         self.added = added
         self.duplicates = duplicates
         self.addedIDs = addedIDs
+        self.audioDowngraded = audioDowngraded
     }
 }
 
@@ -268,12 +276,13 @@ public actor Engine {
         // collect() 已跑完自动发现，此刻 path 才是真实链接文件所在目录。
         // 必须在本轮 enqueue 之前把旧机的键导进来，否则空库会把残留行全当下单。
         await importSyncedKeysIfNeeded()
-        added += try await enqueue(urls: urls, source: .icloud).added
+        let defaultMode = config.defaultMediaMode
+        added += try await enqueue(urls: urls, source: .icloud, mediaMode: defaultMode).added
 
         if config.clipboardMonitor {
             let copied = clipboard.poll()
             if !copied.isEmpty {
-                added += try await enqueue(urls: copied, source: .clipboard).added
+                added += try await enqueue(urls: copied, source: .clipboard, mediaMode: defaultMode).added
             }
         }
 
@@ -288,6 +297,7 @@ public actor Engine {
     private func enqueue(
         urls: [String],
         source: TaskSource,
+        mediaMode: MediaMode = .video,
         subscriptionID: Int64? = nil,
         metadata: [String: BiliVideo] = [:]
     ) async throws -> EnqueueOutcome {
@@ -295,6 +305,13 @@ public actor Engine {
         var known = try await store.knownKeys()
         var outcome = EnqueueOutcome()
         for url in urls {
+            // 逐条判断这条链接能不能真的只下音频：B 站 + 内嵌引擎才行。
+            // 不满足就在入队前降级，任务里存的 mode 与实际产物保持一致。
+            let requestedAudio = mediaMode == .audio
+            let effectiveMode: MediaMode = requestedAudio
+                && URLExtractor.isBilibiliHost(url)
+                && config.bilibiliBackend == .biliDL ? .audio : .video
+            if requestedAudio && effectiveMode == .video { outcome.audioDowngraded += 1 }
             // t.bilibili.com 动态短链：先换成投稿 URL 再算去重键/bvid。
             // rawURL 仍存用户原始链接（links.txt 清理与展示都认它）；失败则退回原样，
             // 与 b23.tv 解析失败时「宁可多下一次也不丢链接」同一策略。
@@ -305,8 +322,7 @@ public actor Engine {
             }
             let canonicalKey = await keyResolver.key(for: keySource)
             let key = CanonicalKey.audioOnlyKey(
-                canonicalKey, url: url,
-                audioOnly: config.biliDL.audioOnly && config.bilibiliBackend == .biliDL
+                canonicalKey, url: url, audioOnly: effectiveMode == .audio
             )
             guard !known.contains(key) else {
                 outcome.duplicates += 1
@@ -321,7 +337,8 @@ public actor Engine {
                 // bvid 只能是纯 BV/av 号；localKey 会带分 P 后缀，不能喂给 API。
                 bvid: video?.bvid ?? CanonicalKey.videoID(in: keySource),
                 title: video?.title,
-                pubdate: video?.created
+                pubdate: video?.created,
+                mediaMode: effectiveMode
             )
             if let id = try await store.add(newTask) {
                 known.insert(key)
@@ -341,21 +358,22 @@ public actor Engine {
 
     /// App 内手动添加：粘贴一整段分享文案也认。
     /// 返回明细而不是一个 Int —— 0 可能是「没识别到」「全部重复」或「写库失败」。
+    /// - Parameter mediaMode: 本次选择的下载内容；非 B 站链接会降级为视频+音频。
     @discardableResult
-    public func addManual(text: String) async -> ManualAddResult {
-        await add(text: text, source: .manual)
+    public func addManual(text: String, mediaMode: MediaMode = .video) async -> ManualAddResult {
+        await add(text: text, source: .manual, mediaMode: mediaMode)
     }
 
     @discardableResult
-    public func addShared(text: String) async -> ManualAddResult {
-        await add(text: text, source: .share)
+    public func addShared(text: String, mediaMode: MediaMode = .video) async -> ManualAddResult {
+        await add(text: text, source: .share, mediaMode: mediaMode)
     }
 
-    private func add(text: String, source: TaskSource) async -> ManualAddResult {
+    private func add(text: String, source: TaskSource, mediaMode: MediaMode) async -> ManualAddResult {
         let urls = URLExtractor.extract(from: text)
         guard !urls.isEmpty else { return ManualAddResult() }
         do {
-            let outcome = try await enqueue(urls: urls, source: source)
+            let outcome = try await enqueue(urls: urls, source: source, mediaMode: mediaMode)
             await publish()
             return ManualAddResult(
                 parsed: urls.count, added: outcome.added, duplicates: outcome.duplicates,
@@ -507,7 +525,7 @@ public actor Engine {
 
         let handle = ProcessHandle()
         currentHandle = handle
-        let backend = makeBackend(for: task.rawURL)
+        let backend = makeBackend(for: task.rawURL, mediaMode: task.mediaMode)
         Log.info("开始下载 [\(task.attempts)/3] \(display)（\(backend.name)）")
 
         // 闭包在后台私有队列上被调用，不能直接碰 actor 状态；LogTail/ProgressBox 自带锁。
@@ -644,14 +662,15 @@ public actor Engine {
         }
     }
 
-    private func makeBackend(for url: String) -> any DownloadBackend {
+    private func makeBackend(for url: String, mediaMode: MediaMode) -> any DownloadBackend {
         let downloadDir = AppIdentity.expand(config.downloadDir)
         try? FileManager.default.createDirectory(atPath: downloadDir, withIntermediateDirectories: true)
         switch config.backend(for: url) {
         case .biliDL:
             return BiliDlBackend(
                 config: config.biliDL, downloadDir: downloadDir,
-                timeout: TimeInterval(Self.effectiveTimeout(config))
+                timeout: TimeInterval(Self.effectiveTimeout(config)),
+                mediaMode: mediaMode
             )
         case .downie:
             return DownieBackend(config: config.downie, downloadDir: downloadDir)
@@ -687,25 +706,37 @@ public actor Engine {
         snapshot.pendingPruneCount = pendingPrune.count
         guard Date() >= nextPruneAllowedAt else { return }
 
-        let path = await linkSource.path
-        let result = await LinkFilePruner.apply(
-            path: path,
-            consumed: Set(pendingPrune),
-            backupDirectory: AppIdentity.backupsDirectory
-        )
-        if result.applied || result.nothingMatched {
+        // 多文件监听：已消费的链接可能落在任意一个 links.txt 里，逐个清理。
+        // 消失的文件跳过（没东西可删）；只有「存在且清理失败」才算失败。
+        let watched = await linkSource.paths
+        let existing = watched.filter { FileManager.default.fileExists(atPath: $0) }
+        var appliedAny = false
+        var firstFailure: String?
+        for path in existing {
+            let result = await LinkFilePruner.apply(
+                path: path,
+                consumed: Set(pendingPrune),
+                backupDirectory: AppIdentity.backupsDirectory
+            )
+            if result.applied {
+                appliedAny = true
+            } else if !result.nothingMatched, firstFailure == nil {
+                firstFailure = result.reason
+            }
+        }
+        if firstFailure == nil {
             // 「文件里本来就没有这些链接」不是失败：清掉待清理键，避免菜单栏常驻报错
             // 并连续 3 次后退避 5 分钟，把真正的清理也一起拖住。
             pendingPrune.removeAll()
             pruneFailures = 0
             snapshot.pruneFailure = nil
-            if result.applied {
+            if appliedAny {
                 await linkSource.invalidateSignature()
             }
         } else {
-            snapshot.pruneFailure = result.reason
+            snapshot.pruneFailure = firstFailure
             pruneFailures += 1
-            Log.debug("链接清理未执行：\(result.reason ?? "未知原因")")
+            Log.debug("链接清理未执行：\(firstFailure ?? "未知原因")")
             if pruneFailures >= 3 {
                 nextPruneAllowedAt = Date().addingTimeInterval(300)
                 pruneFailures = 0
@@ -857,6 +888,47 @@ public actor Engine {
         try? await store.requeue(id: taskID)
         tickRequested = true
         await publish()
+    }
+
+    /// 用另一种下载模式新建一条任务。原任务原样保留（含去重键与已产出文件），
+    /// 新任务走 `#audio` 后缀键，因此视频版与音频版可以共存、互不挤掉。
+    /// - Returns: 新增的任务 id；同模式、站点不支持或已存在时返回 nil。
+    @discardableResult
+    public func downloadAgain(taskID: Int64, mediaMode: MediaMode) async -> Int64? {
+        guard let source = try? await store.task(id: taskID), source.mediaMode != mediaMode else {
+            return nil
+        }
+        let effectiveMode: MediaMode = mediaMode == .audio
+            && URLExtractor.isBilibiliHost(source.rawURL)
+            && config.bilibiliBackend == .biliDL ? .audio : .video
+        guard effectiveMode == mediaMode else { return nil }
+
+        let canonicalKey = await keyResolver.key(for: source.rawURL)
+        let key = CanonicalKey.audioOnlyKey(
+            canonicalKey, url: source.rawURL, audioOnly: effectiveMode == .audio
+        )
+        // 新任务标记为手动：它是用户从队列里主动发起的，不该再去删 links.txt 里
+        // 那条已被原任务消费过的链接（否则视频版还在队列时链接就被清掉了）。
+        let newTask = NewTask(
+            rawURL: source.rawURL,
+            taskKey: key,
+            source: .manual,
+            subscriptionID: nil,
+            bvid: source.bvid,
+            title: source.title,
+            ownerName: source.ownerName,
+            ownerMid: source.ownerMid,
+            pubdate: source.pubdate,
+            duration: source.duration,
+            pageCount: source.pageCount,
+            mediaMode: effectiveMode
+        )
+        guard let id = try? await store.add(newTask) else { return nil }
+        if config.dedupSync { pendingSyncKeys.insert(key) }
+        Log.info("切换下载模式，新建任务 \(id)：\(source.displayTitle) → \(effectiveMode.displayName)")
+        tickRequested = true
+        await publish()
+        return id
     }
 
     /// Downie 任务：用户确认文件确实下载完后，sent → done。

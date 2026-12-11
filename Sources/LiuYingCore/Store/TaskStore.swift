@@ -37,13 +37,14 @@ public actor TaskStore {
             try database.run(
                 """
                 INSERT INTO tasks
-                    (raw_url, task_key, bvid, title, owner_name, owner_mid, state,
+                    (raw_url, task_key, bvid, title, owner_name, owner_mid, state, media_mode,
                      created_at, updated_at, source, subscription_id, pubdate, duration, page_count)
-                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 [
                     .text(task.rawURL), .text(task.taskKey), .text(task.bvid), .text(task.title),
-                    .text(task.ownerName), .int(task.ownerMid), .double(now), .double(now),
+                    .text(task.ownerName), .int(task.ownerMid), .text(task.mediaMode.rawValue),
+                    .double(now), .double(now),
                     .text(task.source.rawValue), .int(task.subscriptionID),
                     .double(task.pubdate?.timeIntervalSince1970), .int(task.duration.map(Int64.init)),
                     .int(task.pageCount.map(Int64.init)),
@@ -80,13 +81,13 @@ public actor TaskStore {
             try database.run(
                 """
                 INSERT INTO tasks
-                    (raw_url, task_key, bvid, title, state, backend, attempts,
+                    (raw_url, task_key, bvid, title, state, backend, attempts, media_mode,
                      created_at, updated_at, source, subscription_id, pubdate, duration, page_count)
-                VALUES (?, ?, ?, ?, 'done', ?, 0, ?, ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, ?, ?, 'done', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 [
                     .text(task.rawURL), .text(task.taskKey), .text(task.bvid),
-                    .text(title ?? task.title), .text(backend),
+                    .text(title ?? task.title), .text(backend), .text(task.mediaMode.rawValue),
                     .double(now), .double(now),
                     .text(task.source.rawValue), .int(task.subscriptionID),
                     .double(task.pubdate?.timeIntervalSince1970),
@@ -407,6 +408,7 @@ public actor TaskStore {
             duration: row.int("duration").map(Int.init),
             pageCount: row.int("page_count").map(Int.init),
             nextRetryAt: row.double("next_retry_at").map(Date.init(timeIntervalSince1970:)),
+            mediaMode: MediaMode(rawValue: row.text("media_mode") ?? "") ?? .video,
             outputs: []
         )
     }

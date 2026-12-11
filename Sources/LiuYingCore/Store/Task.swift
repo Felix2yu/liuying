@@ -23,6 +23,23 @@ public enum TaskState: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// 单条任务的下载内容。固化在任务上，去重键与后端参数都由它派生，
+/// 避免「入队时的全局设置」与「下载时的全局设置」不一致。
+public enum MediaMode: String, Codable, Sendable, CaseIterable {
+    case video
+    case audio
+
+    public var displayName: String {
+        switch self {
+        case .video: "视频 + 音频"
+        case .audio: "仅音频"
+        }
+    }
+
+    /// 该模式是否只对 B 站生效（内嵌引擎只有 B 站支持 -audio-only）。
+    public var isAudioOnly: Bool { self == .audio }
+}
+
 public enum TaskSource: String, Codable, Sendable, CaseIterable {
     case icloud
     /// 用户在 App 里手动粘贴/拖入。
@@ -83,6 +100,8 @@ public struct DownloadTask: Sendable, Identifiable, Equatable {
     public var pageCount: Int?
     /// 失败退避的下次可领时间；nil 表示立即可领。
     public var nextRetryAt: Date?
+    /// 下载内容（视频+音频 / 仅音频）。入队时固化，下载时据此选参数。
+    public var mediaMode: MediaMode
     public var outputs: [TaskOutput]
 
     /// 队列行优先显示标题，退化为 BV，再退化为原始链接。
@@ -106,6 +125,8 @@ public struct NewTask: Sendable {
     public var pubdate: Date?
     public var duration: Int?
     public var pageCount: Int?
+    /// 本次入队选择的下载内容。由调用方传入，不读全局配置。
+    public var mediaMode: MediaMode
 
     public init(
         rawURL: String,
@@ -118,7 +139,8 @@ public struct NewTask: Sendable {
         ownerMid: Int64? = nil,
         pubdate: Date? = nil,
         duration: Int? = nil,
-        pageCount: Int? = nil
+        pageCount: Int? = nil,
+        mediaMode: MediaMode = .video
     ) {
         self.rawURL = rawURL
         self.taskKey = taskKey
@@ -131,5 +153,6 @@ public struct NewTask: Sendable {
         self.pubdate = pubdate
         self.duration = duration
         self.pageCount = pageCount
+        self.mediaMode = mediaMode
     }
 }

@@ -226,6 +226,8 @@ struct AdvancedPane: View {
         pruning = true
         Task {
             let consumed = LegacyReader.completedKeys()
+            // 只清主文件：旧版完成记录都来自快捷指令那条链路（发现顺序里排第一），
+            // 众妙分享扩展的新文件里不会有旧数据。
             let path = await env.engine?.linkFilePath() ?? ICloudDiscovery.placeholderPath
             prunePreview = await LinkFilePruner.preview(path: path, consumed: consumed)
             pruning = false
@@ -245,6 +247,7 @@ struct AdvancedPane: View {
         pruning = true
         Task {
             let consumed = LegacyReader.completedKeys()
+            // 同 preparePrune：旧数据只可能在主文件（快捷指令链路）里。
             let path = await env.engine?.linkFilePath() ?? ICloudDiscovery.placeholderPath
             let result = await LinkFilePruner.apply(
                 path: path, consumed: consumed, backupDirectory: AppIdentity.backupsDirectory

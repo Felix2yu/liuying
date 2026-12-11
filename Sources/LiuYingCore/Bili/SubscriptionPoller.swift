@@ -18,7 +18,7 @@ public actor SubscriptionPoller {
     private let client: BiliClient
     private let notifier: any EngineNotifying
     private var notifyEnabled = true
-    private var audioOnly = false
+    private var mediaMode: MediaMode = .video
     static let errorThreshold = 3
 
     public init(
@@ -39,7 +39,7 @@ public actor SubscriptionPoller {
     }
 
     public func setAudioOnly(_ enabled: Bool) {
-        audioOnly = enabled
+        mediaMode = enabled ? .audio : .video
     }
 
     /// 轮询所有启用的订阅，返回新入队总数。
@@ -158,7 +158,7 @@ public actor SubscriptionPoller {
             let task = NewTask(
                 rawURL: video.pageURL,
                 taskKey: CanonicalKey.audioOnlyKey(
-                    video.bvid, url: video.pageURL, audioOnly: audioOnly
+                    video.bvid, url: video.pageURL, audioOnly: mediaMode == .audio
                 ),
                 source: .subscription,
                 subscriptionID: subscription.id,
@@ -166,7 +166,8 @@ public actor SubscriptionPoller {
                 title: video.title,
                 ownerName: subscription.name,
                 ownerMid: subscription.mid,
-                pubdate: video.created
+                pubdate: video.created,
+                mediaMode: mediaMode
             )
             do {
                 if try await taskStore.add(task) != nil {

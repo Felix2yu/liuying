@@ -246,13 +246,13 @@ struct BiliDlPane: View {
 
             Section("画质与编码") {
                 LabeledPicker(
-                    title: "B 站下载内容",
+                    title: "新任务默认下载内容",
                     selection: bind(env, \.biliDL.audioOnly),
                     options: [
                         PickerOption(id: false, label: "视频 + 音频"),
                         PickerOption(id: true, label: "仅音频"),
                     ],
-                    hint: "仅音频会向内嵌引擎传入 -audio-only；当前仅 B 站支持，X/小红书/抖音仍下载视频。"
+                    hint: "只决定之后新入队任务的默认值，不影响队列里已有的任务；添加链接时可单独选。仅音频只对 B 站生效，X/小红书/抖音仍下载视频。"
                 )
                 LabeledPicker(
                     title: "视频画质上限",

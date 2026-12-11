@@ -263,6 +263,9 @@ struct QueueScreen: View {
                                 .accessibilityLabel(Text("正在下载"))
                         }
                     }
+                    if task.mediaMode == .audio {
+                        StatusPill(text: "仅音频", color: .purple)
+                    }
                     StatusPill(text: task.state.displayName, color: task.state.tint)
 
                     Image(systemName: "chevron.down")
@@ -362,6 +365,18 @@ struct QueueScreen: View {
                         Label("取消当前", systemImage: "stop.fill")
                     }
                 }
+                if canSwitchMode(task) {
+                    let target: MediaMode = task.mediaMode == .audio ? .video : .audio
+                    Button {
+                        Task { await env.engine?.downloadAgain(taskID: task.id, mediaMode: target) }
+                    } label: {
+                        Label(
+                            target == .audio ? "另存仅音频" : "另存视频 + 音频",
+                            systemImage: target == .audio ? "waveform" : "film"
+                        )
+                    }
+                    .help("新建一条 \(target.displayName) 任务，原任务保留")
+                }
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(task.rawURL, forType: .string)
@@ -397,6 +412,13 @@ struct QueueScreen: View {
         }
     }
 
+    /// 切换模式只对 B 站 + 内嵌引擎的链接有意义，且下载中的任务不能切。
+    private func canSwitchMode(_ task: DownloadTask) -> Bool {
+        URLExtractor.isBilibiliHost(task.rawURL)
+            && env.configStore.config.bilibiliBackend == .biliDL
+            && task.state != .downloading
+    }
+
     private func metaLine(_ task: DownloadTask) -> String {
         var parts: [String] = []
         if let owner = task.ownerName { parts.append(owner) }
@@ -416,6 +438,7 @@ struct AddLinkSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var text = ""
+    @State private var mediaMode: MediaMode = .video
     @State private var message: String?
     @State private var busy = false
     @State private var addedIDs: [Int64] = []
@@ -429,6 +452,16 @@ struct AddLinkSheet: View {
                 .font(AppFont.body)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            Picker("本次下载", selection: $mediaMode) {
+                Text("视频 + 音频").tag(MediaMode.video)
+                Text("仅音频").tag(MediaMode.audio)
+            }
+            .pickerStyle(.segmented)
+            .disabled(finished)
+            Text("仅音频只对 B 站链接生效，其它链接仍按视频 + 音频下载。")
+                .font(AppFont.hint)
+                .foregroundStyle(.secondary)
 
             TextEditor(text: $text)
                 .font(.system(size: 14, design: .monospaced))
@@ -472,6 +505,7 @@ struct AddLinkSheet: View {
         }
         .padding(22)
         .frame(minWidth: 520, idealWidth: 620)
+        .onAppear { mediaMode = env.configStore.config.defaultMediaMode }
     }
 
     private func add() {
@@ -482,7 +516,7 @@ struct AddLinkSheet: View {
         busy = true
         let input = text
         Task {
-            let result = await engine.addManual(text: input)
+            let result = await engine.addManual(text: input, mediaMode: mediaMode)
             busy = false
             if let failure = result.failure {
                 message = "添加失败：\(failure)"
@@ -496,6 +530,7 @@ struct AddLinkSheet: View {
                 finished = true
                 message = "已新增 \(result.added) 条"
                     + (result.duplicates > 0 ? "，另有 \(result.duplicates) 条重复已跳过" : "")
+                    + (result.audioDowngraded > 0 ? "，其中 \(result.audioDowngraded) 条非 B 站链接按视频 + 音频下载" : "")
                     + "。"
             }
         }

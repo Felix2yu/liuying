@@ -247,6 +247,12 @@ public struct AppConfig: Codable, Sendable, Equatable {
         }
     }
 
+    /// 设置页的「默认下载内容」。全局开关只是新任务的默认值，
+    /// 入队后每条任务会把当下的选择固化进自己的 media_mode。
+    public var defaultMediaMode: MediaMode {
+        biliDL.audioOnly && bilibiliBackend == .biliDL ? .audio : .video
+    }
+
     /// 按链接选后端：内嵌引擎支持的站点（B 站、X）走 liuying-engine，其余交给 Downie。
     /// 这是**路由**，不是「失败后回退」——后端在任务开始下载时按当前配置选定，
     /// 入队后没有单独持久化，排队中的任务改设置会跟着换。

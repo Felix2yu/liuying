@@ -222,15 +222,25 @@ final class BiliDlArgsTests: XCTestCase {
     }
 
     func testAudioOnlyAddsFlagForBilibili() {
-        var config = BiliDlConfig()
-        config.audioOnly = true
-        let args = BiliDlArgs.build(config: config, url: url, downloadDir: "/d", binaryPath: "liuying-engine")
+        // 参数来自任务自身的 mediaMode，而不是全局 config.audioOnly。
+        let args = BiliDlArgs.build(
+            config: BiliDlConfig(), url: url, downloadDir: "/d",
+            binaryPath: "liuying-engine", mediaMode: .audio
+        )
         XCTAssertTrue(args.contains("-audio-only"))
     }
 
-    func testAudioOnlyDoesNotAddFlagForOtherEmbeddedSites() {
+    func testGlobalAudioOnlyDoesNotLeakIntoArgs() {
         var config = BiliDlConfig()
         config.audioOnly = true
+        let args = BiliDlArgs.build(
+            config: config, url: url, downloadDir: "/d",
+            binaryPath: "liuying-engine", mediaMode: .video
+        )
+        XCTAssertFalse(args.contains("-audio-only"))
+    }
+
+    func testAudioOnlyDoesNotAddFlagForOtherEmbeddedSites() {
         let otherURLs = [
             "https://x.com/i/status/123",
             "https://www.xiaohongshu.com/explore/abcdefabcdefabcdefabcdef",
@@ -238,7 +248,8 @@ final class BiliDlArgsTests: XCTestCase {
         ]
         for otherURL in otherURLs {
             let args = BiliDlArgs.build(
-                config: config, url: otherURL, downloadDir: "/d", binaryPath: "liuying-engine"
+                config: BiliDlConfig(), url: otherURL, downloadDir: "/d",
+                binaryPath: "liuying-engine", mediaMode: .audio
             )
             XCTAssertFalse(args.contains("-audio-only"), otherURL)
         }
@@ -983,6 +994,58 @@ final class ICloudLinkSourceTests: XCTestCase {
         let after = await source.collect()
         XCTAssertEqual(after, [urlB])
     }
+
+    /// 众妙分享扩展与快捷指令各写各的 links.txt：两个容器必须同时监听、逐文件签名。
+    func testAutoDiscoverWatchesMultipleContainers() async throws {
+        let root = NSTemporaryDirectory() + "liuying-discovery-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+
+        let shortcutsDir = (root as NSString).appendingPathComponent(
+            "\(ICloudDiscovery.shortcutsContainer)/Documents/Bili"
+        )
+        let zhongmiaoDir = (root as NSString).appendingPathComponent(
+            "iCloud~im~yufei~zhongmiao/Documents/Bili"
+        )
+        try FileManager.default.createDirectory(atPath: shortcutsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: zhongmiaoDir, withIntermediateDirectories: true)
+
+        let urlA = "https://www.bilibili.com/video/BV1GJ411x7h7"
+        let urlB = "https://www.bilibili.com/video/BV1p8nh61Efm"
+        let shortcutsFile = (shortcutsDir as NSString).appendingPathComponent("links.txt")
+        let zhongmiaoFile = (zhongmiaoDir as NSString).appendingPathComponent("links.txt")
+        try Data(urlA.utf8).write(to: URL(fileURLWithPath: shortcutsFile))
+        try Data(urlB.utf8).write(to: URL(fileURLWithPath: zhongmiaoFile))
+
+        let source = ICloudLinkSource(configuredPath: "", discoveryRoot: root)
+        let first = await source.collect()
+        XCTAssertEqual(first, [urlA, urlB], "两个容器的链接都要采到，快捷指令在前")
+        let primary = await source.path
+        XCTAssertEqual(primary, shortcutsFile, "主文件仍是快捷指令容器（去重清单位置不变）")
+
+        // 逐文件签名：都没变时不重复采集。
+        let again = await source.collect()
+        XCTAssertEqual(again, [])
+
+        // 只动众妙那个文件 → 重新读它（整文件提取，去重交给任务库）。
+        let urlC = "https://b23.tv/new123"
+        try Data("\(urlB)\n\(urlC)\n".utf8).write(to: URL(fileURLWithPath: zhongmiaoFile))
+        let third = await source.collect()
+        XCTAssertEqual(third, [urlB, urlC])
+    }
+
+    /// 文件选择器授权的落点可能是 iCloud Drive 根下的一级文件夹（CloudDocs/Bili/links.txt）。
+    func testNarrowDiscoveryFindsCloudDocsTopLevelFolder() throws {
+        let root = NSTemporaryDirectory() + "liuying-clouddocs-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: root) }
+
+        let dir = (root as NSString).appendingPathComponent("com~apple~CloudDocs/Bili")
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let file = (dir as NSString).appendingPathComponent("links.txt")
+        try Data("https://b23.tv/abc123\n".utf8).write(to: URL(fileURLWithPath: file))
+
+        let found = ICloudDiscovery.narrowSyncAll(root: root)
+        XCTAssertEqual(found, [file])
+    }
 }
 
 // MARK: - P0 回归：每轮最多处理确实限流
@@ -1346,5 +1409,71 @@ final class P2RegressionTests: XCTestCase {
             XCTAssertTrue(store.config.notify)
             XCTAssertEqual(store.config.downloadDir, "~/Downloads/Bilibili")
         }
+    }
+}
+
+final class MediaModeTests: XCTestCase {
+    func testDefaultModeFollowsGlobalAudioOnlyAndBackend() {
+        var config = AppConfig()
+        XCTAssertEqual(config.defaultMediaMode, .video)
+
+        config.biliDL.audioOnly = true
+        XCTAssertEqual(config.defaultMediaMode, .audio)
+
+        config.bilibiliBackend = .downie
+        XCTAssertEqual(config.defaultMediaMode, .video, "走 Downie 时全局仅音频不应生效")
+    }
+
+    func testDisplayNames() {
+        XCTAssertEqual(MediaMode.video.displayName, "视频 + 音频")
+        XCTAssertEqual(MediaMode.audio.displayName, "仅音频")
+    }
+}
+
+final class ShareLinkModeTests: XCTestCase {
+    private let biliURL = "https://www.bilibili.com/video/BV1GJ411x7h7"
+
+    func testRoundTripAudioMode() {
+        guard let url = ShareLinkTransport.makeURL(text: biliURL, mediaMode: .audio) else {
+            return XCTFail("构造分享链接失败")
+        }
+        let link = ShareLinkTransport.sharedLink(from: url)
+        XCTAssertEqual(link?.text, biliURL)
+        XCTAssertEqual(link?.mediaMode, .audio)
+    }
+
+    func testLegacySingleParamLinkStaysVideo() {
+        guard let url = ShareLinkTransport.makeURL(text: biliURL) else {
+            return XCTFail("构造分享链接失败")
+        }
+        let link = ShareLinkTransport.sharedLink(from: url)
+        XCTAssertEqual(link?.text, biliURL)
+        XCTAssertEqual(link?.mediaMode, .video)
+        XCTAssertEqual(ShareLinkTransport.text(from: url), biliURL)
+    }
+
+    func testUnknownModeFallsBackToVideo() {
+        var components = URLComponents()
+        components.scheme = ShareLinkTransport.scheme
+        components.host = ShareLinkTransport.host
+        components.path = ShareLinkTransport.path
+        components.queryItems = [
+            URLQueryItem(name: "url", value: biliURL),
+            URLQueryItem(name: "mode", value: "flac"),
+        ]
+        guard let url = components.url else { return XCTFail("URL 构造失败") }
+        XCTAssertEqual(ShareLinkTransport.sharedLink(from: url)?.mediaMode, .video)
+    }
+
+    func testRejectsUnknownQueryParams() {
+        var components = URLComponents()
+        components.scheme = ShareLinkTransport.scheme
+        components.host = ShareLinkTransport.host
+        components.queryItems = [
+            URLQueryItem(name: "url", value: biliURL),
+            URLQueryItem(name: "extra", value: "x"),
+        ]
+        guard let url = components.url else { return XCTFail("URL 构造失败") }
+        XCTAssertNil(ShareLinkTransport.sharedLink(from: url))
     }
 }

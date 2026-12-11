@@ -44,6 +44,26 @@ final class TaskStoreTests: XCTestCase {
         )
     }
 
+    func testMediaModePersistsAcrossReopen() async throws {
+        let audio = NewTask(
+            rawURL: "https://www.bilibili.com/video/BV1AUDIO",
+            taskKey: "BV1AUDIO#audio", source: .manual, mediaMode: .audio
+        )
+        let id = try await store.add(audio)
+        XCTAssertNotNil(id)
+        let persisted = try await loadTask(id!)
+        XCTAssertEqual(persisted.mediaMode, .audio)
+
+        let reopened = try TaskStore(path: path)
+        let afterReopen = try await reopened.task(id: id!)
+        XCTAssertEqual(afterReopen?.mediaMode, .audio)
+
+        // 视频模式是缺省；旧任务（无该列）也应落到 .video。
+        let video = try await reopened.add(newTask("BV1VIDEO"))
+        let defaultMode = try await reopened.task(id: video!)
+        XCTAssertEqual(defaultMode?.mediaMode, .video)
+    }
+
     func testAddRejectsDuplicateKey() async throws {
         let first = try await store.add(newTask("BV1GJ411x7h7"))
         let second = try await store.add(newTask("BV1GJ411x7h7"))

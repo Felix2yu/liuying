@@ -2,10 +2,16 @@ import Foundation
 
 /// schema 版本化。`PRAGMA user_version` 门控，迁移按序执行。
 public enum Schema {
-    public static let currentVersion: Int32 = 3
+    public static let currentVersion: Int32 = 4
 
     /// 下标 0 对应版本 1。
-    static let migrations: [String] = [v1, v2, v3]
+    static let migrations: [String] = [v1, v2, v3, v4]
+
+    /// v4：把下载模式（视频+音频 / 仅音频）固化到任务上。
+    /// 旧任务都是音视频一起下的，默认值取 video 即可保持原行为。
+    static let v4 = """
+    ALTER TABLE tasks ADD COLUMN media_mode TEXT NOT NULL DEFAULT 'video';
+    """
 
     /// v3：跨设备去重清单导入的键。独立成表而不是塞进 tasks，
     /// 避免新机启动时在队列里冒出几百条没有产出文件的「已完成」占位记录。

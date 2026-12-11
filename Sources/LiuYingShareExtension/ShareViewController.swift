@@ -12,9 +12,31 @@ final class ShareViewController: SLComposeServiceViewController {
 
     private var sharedText: String?
     private var isCompleting = false
+    private var audioOnly = false
+
+    /// macOS 的分享面板没有配置行（SLComposeSheetConfigurationItem 是 iOS-only），
+    /// 直接在面板底部加一个复选框，原生可编译。
+    private func installModeCheckbox() {
+        let checkbox = NSButton(
+            checkboxWithTitle: "仅下载音频（仅 B 站生效）", target: self,
+            action: #selector(modeCheckboxToggled(_:))
+        )
+        checkbox.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(checkbox)
+        NSLayoutConstraint.activate([
+            checkbox.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            checkbox.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
+            checkbox.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -12),
+        ])
+    }
+
+    @objc private func modeCheckboxToggled(_ sender: NSButton) {
+        audioOnly = sender.state == .on
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        installModeCheckbox()
         textView.string = "正在读取分享内容…"
         loadSharedText { [weak self] text in
             Task { @MainActor in self?.finishLoading(text) }
@@ -23,7 +45,8 @@ final class ShareViewController: SLComposeServiceViewController {
 
     override func didSelectPost() {
         guard !isCompleting else { return }
-        guard let sharedText, let url = ShareLinkTransport.makeURL(text: sharedText) else {
+        let mode: MediaMode = audioOnly ? .audio : .video
+        guard let sharedText, let url = ShareLinkTransport.makeURL(text: sharedText, mediaMode: mode) else {
             showError("没有识别到可下载的 http(s) 链接。")
             return
         }

@@ -14,7 +14,7 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
     private var wakeObserver: NSObjectProtocol?
     private var windowObserver: NSObjectProtocol?
     private var isTerminating = false
-    private var pendingSharedLinks: [String] = []
+    private var pendingSharedLinks: [ShareLinkTransport.SharedLink] = []
     private var isDrainingSharedLinks = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -63,11 +63,11 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
-            guard let text = ShareLinkTransport.text(from: url) else {
+            guard let link = ShareLinkTransport.sharedLink(from: url) else {
                 Log.warning("忽略无效的分享链接：\(url.absoluteString)")
                 continue
             }
-            pendingSharedLinks.append(text)
+            pendingSharedLinks.append(link)
         }
         drainPendingSharedLinks()
     }
@@ -85,17 +85,22 @@ final class AppLifecycleDelegate: NSObject, NSApplicationDelegate {
             }
 
             while !pendingSharedLinks.isEmpty {
-                let text = pendingSharedLinks.removeFirst()
+                let link = pendingSharedLinks.removeFirst()
                 WindowRouter.shared.request(.queue)
                 env.feedback.show("正在添加分享的链接…")
-                let outcome = await engine.addShared(text: text)
+                let outcome = await engine.addShared(text: link.text, mediaMode: link.mediaMode)
                 if let failure = outcome.failure {
                     env.feedback.show("分享链接添加失败：\(failure)")
                 } else if outcome.added == 0 {
                     env.feedback.show("识别到 \(outcome.parsed) 条分享链接，都已经在队列或历史里了")
                 } else {
                     let extra = outcome.duplicates > 0 ? "，跳过 \(outcome.duplicates) 条重复" : ""
-                    env.feedback.show("已从分享加入 \(outcome.added) 条下载\(extra)", undoIDs: outcome.addedIDs)
+                    let downgraded = outcome.audioDowngraded > 0
+                        ? "，其中 \(outcome.audioDowngraded) 条非 B 站链接按视频 + 音频下载" : ""
+                    env.feedback.show(
+                        "已从分享加入 \(outcome.added) 条下载\(extra)\(downgraded)",
+                        undoIDs: outcome.addedIDs
+                    )
                 }
                 await engine.tickNow()
             }
