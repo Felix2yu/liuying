@@ -12,11 +12,17 @@ public struct DownloadResult: Sendable {
     public var safeToPrune: Bool
     /// 已交给外部应用（Downie），完成与否只能由用户确认，任务进 .sent 而非 .done。
     public var handedOff: Bool
+    /// 引擎下载时解析出的视频标题 / UP 主 / BV，回填到任务上供队列展示。
+    public var resolvedTitle: String?
+    public var resolvedOwnerName: String?
+    public var resolvedBVID: String?
 
     public init(
         success: Bool, outputs: [TaskOutput] = [], errorMessage: String? = nil,
         cancelled: Bool = false, logTail: [String] = [], safeToPrune: Bool = false,
-        handedOff: Bool = false
+        handedOff: Bool = false,
+        resolvedTitle: String? = nil, resolvedOwnerName: String? = nil,
+        resolvedBVID: String? = nil
     ) {
         self.success = success
         self.outputs = outputs
@@ -25,6 +31,9 @@ public struct DownloadResult: Sendable {
         self.logTail = logTail
         self.safeToPrune = safeToPrune
         self.handedOff = handedOff
+        self.resolvedTitle = resolvedTitle
+        self.resolvedOwnerName = resolvedOwnerName
+        self.resolvedBVID = resolvedBVID
     }
 }
 
@@ -230,8 +239,13 @@ public struct BiliDlBackend: DownloadBackend {
                     logTail: tail
                 )
             }
+            let meta = Self.resolvedMetadata(from: report)
             Log.success("liuying-engine 下载完成：\(outputs.count) 个文件")
-            return DownloadResult(success: true, outputs: outputs, logTail: tail, safeToPrune: true)
+            return DownloadResult(
+                success: true, outputs: outputs, logTail: tail, safeToPrune: true,
+                resolvedTitle: meta.title, resolvedOwnerName: meta.ownerName,
+                resolvedBVID: meta.bvid
+            )
 
         case "canceled":
             return DownloadResult(success: false, errorMessage: "已取消", cancelled: true, logTail: tail)
@@ -256,6 +270,22 @@ public struct BiliDlBackend: DownloadBackend {
                 logTail: tail
             )
         }
+    }
+
+    /// 从报告里取解析出的标题 / UP 主 / BV。多目标时优先取成功且有标题的那条。
+    static func resolvedMetadata(
+        from report: BiliDlReport
+    ) -> (title: String?, ownerName: String?, bvid: String?) {
+        let succeeded = report.targets.first {
+            $0.state == "succeeded" && !($0.title ?? "").isEmpty
+        }
+        let titled = report.targets.first { !($0.title ?? "").isEmpty }
+        let target = succeeded ?? titled ?? report.targets.first
+        func clean(_ value: String?) -> String? {
+            let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (trimmed?.isEmpty ?? true) ? nil : trimmed
+        }
+        return (clean(target?.title), clean(target?.author), clean(target?.bv))
     }
 
     /// 把产物规整到目标容器，并按真实文件大小回报。

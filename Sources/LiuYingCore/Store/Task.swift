@@ -105,10 +105,20 @@ public struct DownloadTask: Sendable, Identifiable, Equatable {
     public var outputs: [TaskOutput]
 
     /// 队列行优先显示标题，退化为 BV，再退化为原始链接。
+    /// 旧记录没回填标题时，从已下载的媒体文件名兜底（引擎按视频标题命名）。
     public var displayTitle: String {
         if let title, !title.isEmpty { return title }
+        if let outputTitle { return outputTitle }
         if let bvid, !bvid.isEmpty { return bvid }
         return rawURL
+    }
+
+    private var outputTitle: String? {
+        guard let output = outputs.first(where: { $0.kind == "video" || $0.kind == "audio" }) else {
+            return nil
+        }
+        let name = URL(fileURLWithPath: output.path).deletingPathExtension().lastPathComponent
+        return name.isEmpty ? nil : name
     }
 }
 

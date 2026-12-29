@@ -504,7 +504,11 @@ public actor Engine {
         var title = task.title
         var ownerName = task.ownerName
         var bvid = task.bvid
-        if let candidate = bvid ?? CanonicalKey.videoID(in: task.rawURL), candidate.hasPrefix("BV") {
+        // b23.tv 短链的 rawURL 里没有 BV，但入队解析出的 task_key 通常已经是 BV。
+        let candidate = bvid
+            ?? CanonicalKey.videoID(in: task.taskKey)
+            ?? CanonicalKey.videoID(in: task.rawURL)
+        if let candidate, candidate.hasPrefix("BV") {
             if let detail = try? await biliClient.view(bvid: candidate) {
                 title = detail.title
                 ownerName = detail.ownerName
@@ -556,6 +560,11 @@ public actor Engine {
         currentHandle = nil
         snapshot.currentTaskID = nil
         snapshot.currentText = nil
+
+        // 引擎下载时会解析出标题 / UP 主 / BV，回填后队列才能显示视频名而不是短链。
+        if let resolved = result.resolvedTitle, !resolved.isEmpty { title = resolved }
+        if let resolved = result.resolvedOwnerName, !resolved.isEmpty { ownerName = resolved }
+        if let resolved = result.resolvedBVID, !resolved.isEmpty { bvid = resolved }
 
         if result.cancelled {
             // 取消是终态：放回 pending 会让 processOnce 立刻重新 claim，等于「点了取消马上重下」。

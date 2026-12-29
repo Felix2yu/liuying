@@ -298,12 +298,14 @@ struct QueueScreen: View {
     }
 
     private func detail(_ task: DownloadTask) -> some View {        VStack(alignment: .leading, spacing: 10) {
-            Text(task.rawURL)
-                .font(AppFont.mono)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(2)
-                .truncationMode(.middle)
+            if task.displayTitle == task.rawURL {
+                Text(task.rawURL)
+                    .font(AppFont.mono)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
 
             if task.state == .sent {
                 InfoNote(text: "进度请在 Downie 里查看；文件下好后回到这里点「已下载，标记完成」。")

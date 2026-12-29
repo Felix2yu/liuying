@@ -64,13 +64,16 @@ public struct BiliDlTargetReport: Decodable, Sendable {
     public var bv: String?
     public var page: Int?
     public var title: String?
+    public var author: String?
+    public var authorID: String?
     public var state: String
     public var outputs: [BiliDlOutput]?
     public var error: String?
 
     enum CodingKeys: String, CodingKey {
         case mediaID = "media_id"
-        case bv, page, title, state, outputs, error
+        case authorID = "author_id"
+        case bv, page, title, author, state, outputs, error
     }
 }
 
