@@ -288,14 +288,15 @@ public struct BiliDlBackend: DownloadBackend {
         return (clean(target?.title), clean(target?.author), clean(target?.bv))
     }
 
-    /// 把产物规整到目标容器，并按真实文件大小回报。
+    /// 容器规整 + 实况照片合成，并按真实文件大小回报。
     ///
     /// 只对媒体文件做 remux：封面/弹幕/字幕交给容器策略没有意义，
-    /// 反而可能被 ffmpeg 改坏。
+    /// 反而可能被 ffmpeg 改坏。实况配对（相邻的 image + live）在 remux 之后
+    /// 交给 LivePhotoComposer 合成同名 .heic + .mov；合成失败保留原始分开交付。
     private func finalize(raw: [BiliDlOutput]) async -> [TaskOutput] {
         let ffprobe = Subprocess.lookupOnPATH("ffprobe")
         let ffmpeg = Subprocess.lookupOnPATH("ffmpeg")
-        var outputs: [TaskOutput] = []
+        var items: [(path: String, kind: String, bytes: Int64?)] = []
         for item in raw {
             var path = item.path
             if item.kind == "video" || item.kind == "audio" {
@@ -304,7 +305,48 @@ public struct BiliDlBackend: DownloadBackend {
                     ffprobePath: ffprobe, ffmpegPath: ffmpeg
                 )
             }
-            outputs.append(TaskOutput(path: path, kind: item.kind, bytes: Self.fileSize(path) ?? item.bytes))
+            items.append((path, item.kind, item.bytes))
+        }
+
+        let pairs = config.livePhotoCompose
+            ? LivePhotoComposer.pairIndices(kinds: items.map(\.kind))
+            : [:]
+        let pairedImages = Set(pairs.values)
+        var outputs: [TaskOutput] = []
+        for (index, item) in items.enumerated() {
+            if pairedImages.contains(index) {
+                // 作为实况静态图，等走到它的实况视频时一起成对输出。
+                continue
+            }
+            if let imageIndex = pairs[index] {
+                let still = items[imageIndex]
+                if let pair = await LivePhotoComposer.compose(
+                    stillImage: still.path, liveVideo: item.path
+                ) {
+                    outputs.append(TaskOutput(
+                        path: pair.stillPath, kind: "livephoto",
+                        bytes: Self.fileSize(pair.stillPath) ?? still.bytes
+                    ))
+                    outputs.append(TaskOutput(
+                        path: pair.moviePath, kind: "live",
+                        bytes: Self.fileSize(pair.moviePath) ?? item.bytes
+                    ))
+                    continue
+                }
+                outputs.append(TaskOutput(
+                    path: still.path, kind: still.kind,
+                    bytes: Self.fileSize(still.path) ?? still.bytes
+                ))
+                outputs.append(TaskOutput(
+                    path: item.path, kind: item.kind,
+                    bytes: Self.fileSize(item.path) ?? item.bytes
+                ))
+                continue
+            }
+            outputs.append(TaskOutput(
+                path: item.path, kind: item.kind,
+                bytes: Self.fileSize(item.path) ?? item.bytes
+            ))
         }
         return outputs
     }

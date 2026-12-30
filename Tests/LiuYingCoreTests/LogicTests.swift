@@ -682,9 +682,23 @@ final class LibraryPathTests: XCTestCase {
 
     func testRejectsNonMediaFiles() {
         XCTAssertNil(parse("UP/.DS_Store"))
-        XCTAssertNil(parse("UP/标题.jpg"))
         XCTAssertNil(parse("UP/标题.nfo"))
         XCTAssertNil(parse("UP/标题.ass"))
+    }
+
+    func testParsesImagesAndLivePhotoStill() {
+        let jpg = parse("作者/标题 - 01 - 图片 #1.jpg")
+        XCTAssertEqual(jpg?.container, "jpg")
+        XCTAssertEqual(jpg?.isImage, true)
+        XCTAssertEqual(jpg?.pageLabel, "01 · 图片 #1")
+
+        let heic = parse("作者/标题 - 01 - 图片 #1.heic")
+        XCTAssertEqual(heic?.container, "heic")
+        XCTAssertEqual(heic?.isImage, true)
+        XCTAssertEqual(heic?.title, "标题")
+
+        let video = parse("UP/视频.mp4")
+        XCTAssertEqual(video?.isImage, false)
     }
 
     func testSiblingDirectoryWithSharedPrefixIsNotTreatedAsRoot() {
@@ -727,6 +741,7 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config.biliDL.authFile, "~/.config/yutto/auth.toml")
         XCTAssertEqual(config.biliDL.authProfile, "default")
         XCTAssertEqual(config.biliDL.outputContainers, ["av1": "mkv", "hevc": "mov", "avc": "mp4"])
+        XCTAssertTrue(config.biliDL.livePhotoCompose)
         XCTAssertEqual(config.downie.appName, "Downie 4")
         XCTAssertEqual(config.downie.postprocessing, "mp4")
         XCTAssertFalse(config.clipboardMonitor)

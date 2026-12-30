@@ -297,6 +297,8 @@ struct BiliDlPane: View {
                 Toggle("生成弹幕", isOn: bind(env, \.biliDL.downloadDanmaku))
                 Toggle("生成字幕", isOn: bind(env, \.biliDL.downloadSubtitle))
                 Toggle("单独保存封面", isOn: bind(env, \.biliDL.saveCover))
+                Toggle("合成实况照片（同名 HEIC + MOV）", isOn: bind(env, \.biliDL.livePhotoCompose))
+                    .help("小红书实况照片会把静态图与动态视频合成为相册可识别的 Live Photo 文件对；关闭后两者分开保存")
             }
 
             Section("登录态") {

@@ -45,6 +45,7 @@ public struct DownloadProgress: Sendable, Equatable {
         case "danmaku": return "弹幕"
         case "subtitle": return "字幕"
         case "image": return "图片"
+        case "live": return "实况"
         default: return kind
         }
     }

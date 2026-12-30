@@ -76,6 +76,9 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
     public var siteAuths: [SiteAuth] = []
     /// 最终封装容器按视频编码决定；无损音轨装不进 mp4/mov 时会退回 mkv。
     public var outputContainers = ["av1": "mkv", "hevc": "mov", "avc": "mp4"]
+    /// 小红书等站点的实况照片：把「静态图 + 实况视频」合成 macOS 相册可识别的
+    /// Live Photo 文件对（同名 .heic + .mov）。合成失败时保留原始图/视频分开交付。
+    public var livePhotoCompose = true
 
     public init() {}
 
@@ -97,6 +100,7 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
         case extraArgs = "extra_args"
         case siteAuths = "site_auths"
         case outputContainers = "output_containers"
+        case livePhotoCompose = "live_photo_compose"
     }
 
     /// 手写解码：缺键或类型不对都退回默认值。旧 config.json 只有部分键，必须能读。
@@ -120,6 +124,7 @@ public struct BiliDlConfig: Codable, Sendable, Equatable {
         extraArgs = c.value(.extraArgs, d.extraArgs)
         siteAuths = c.value(.siteAuths, d.siteAuths)
         outputContainers = c.value(.outputContainers, d.outputContainers)
+        livePhotoCompose = c.value(.livePhotoCompose, d.livePhotoCompose)
     }
 }
 

@@ -35,10 +35,20 @@ public struct LibraryVideo: Sendable, Identifiable, Hashable {
         guard let pageLabel else { return title }
         return "\(title) · P\(pageLabel)"
     }
+
+    /// 单张图片 / 实况照片的静态图（.heic 等）而不是可播放视频。
+    public var isImage: Bool { LibraryPath.imageExtensions.contains(container) }
 }
 
 public enum LibraryPath {
-    public static let mediaExtensions: Set<String> = ["mkv", "mp4", "mov", "flv", "webm", "m4a", "mp3", "flac"]
+    /// 图片扩展名。实况照片的静态图是 .heic（JPEG 回退时是 .jpg），普通图文笔记是 jpg/webp。
+    public static let imageExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "webp", "heic", "heif", "gif",
+    ]
+
+    public static let mediaExtensions: Set<String> = Set(
+        ["mkv", "mp4", "mov", "flv", "webm", "m4a", "mp3", "flac"]
+    ).union(imageExtensions)
 
     /// - Returns: nil 表示不是媒体文件（`.DS_Store`、字幕、封面等）。
     public static func parse(path: String, root: String, bytes: Int64, modified: Date) -> LibraryVideo? {

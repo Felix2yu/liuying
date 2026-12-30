@@ -37,7 +37,7 @@ struct LibraryScreen: View {
 
     private var subtitle: String {
         if isLoading && videos.isEmpty { return "正在扫描下载目录…" }
-        return "\(filtered.count) 个视频 · \(Self.sizeText(filteredBytes))"
+        return "\(filtered.count) 个条目 · \(Self.sizeText(filteredBytes))"
     }
 
     var body: some View {
@@ -477,11 +477,11 @@ struct LibraryScreen: View {
                 Button {
                     NSWorkspace.shared.open(URL(fileURLWithPath: video.path))
                 } label: {
-                    Label("播放", systemImage: "play.fill")
+                    Label(video.isImage ? "打开" : "播放", systemImage: video.isImage ? "photo" : "play.fill")
                 }
                 .buttonStyle(.borderedProminent)
 
-                if let iina = Self.iinaURL {
+                if let iina = Self.iinaURL, !video.isImage {
                     Button {
                         NSWorkspace.shared.open(
                             [URL(fileURLWithPath: video.path)],

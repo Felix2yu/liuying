@@ -1,5 +1,7 @@
 import CryptoKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// 扫描下载目录，构建视频库。
 ///
@@ -71,17 +73,35 @@ public actor LibraryScanner {
               ) else {
             return nil
         }
-        var items: [LibraryVideo] = []
+        var files: [(url: URL, bytes: Int64, modified: Date)] = []
+        // 同目录、同主文件名的静态图集合：用于识别实况照片的伴生 .mov。
+        var imageStems = Set<String>()
         for case let fileURL as URL in enumerator {
             let values = try? fileURL.resourceValues(
                 forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
             )
             guard values?.isRegularFile == true else { continue }
+            if LibraryPath.imageExtensions.contains(fileURL.pathExtension.lowercased()) {
+                imageStems.insert(fileURL.deletingPathExtension().path)
+            }
+            files.append((
+                fileURL,
+                Int64(values?.fileSize ?? 0),
+                values?.contentModificationDate ?? .distantPast
+            ))
+        }
+        var items: [LibraryVideo] = []
+        for file in files {
+            // 实况照片合成后的同名 .mov 是静态图的附属动态视频，只在库里保留一条静态图条目。
+            if file.url.pathExtension.lowercased() == "mov",
+               imageStems.contains(file.url.deletingPathExtension().path) {
+                continue
+            }
             guard let item = LibraryPath.parse(
-                path: fileURL.path,
+                path: file.url.path,
                 root: standardizedRoot,
-                bytes: Int64(values?.fileSize ?? 0),
-                modified: values?.contentModificationDate ?? .distantPast
+                bytes: file.bytes,
+                modified: file.modified
             ) else { continue }
             items.append(item)
         }
@@ -140,6 +160,15 @@ public actor Thumbnailer {
             await Self.gate.acquire()
             defer { Task { await Self.gate.release() } }
             if FileManager.default.fileExists(atPath: target) { return target }
+            // 图片用 ImageIO 直接出缩略图：ffmpeg 的 `-ss 3` 对静图取不到帧，
+            // WebP/HEIC 也未必能解码。视频沿用 ffmpeg 截帧。
+            if LibraryPath.imageExtensions.contains((path as NSString).pathExtension.lowercased()) {
+                guard Self.writeImageThumbnail(path: path, target: target, maxWidth: maxWidth) else {
+                    Log.debug("缩略图生成失败：\(path)")
+                    return nil
+                }
+                return target
+            }
             guard let ffmpeg = Subprocess.lookupOnPATH("ffmpeg") else { return nil }
             try? FileManager.default.createDirectory(
                 atPath: AppIdentity.thumbnailsDirectory, withIntermediateDirectories: true
@@ -165,6 +194,31 @@ public actor Thumbnailer {
         let value = await task.value
         inFlight[path] = nil
         return value
+    }
+
+    /// 用 ImageIO 生成图片缩略图（PNG）。支持 HEIC/JPEG/PNG/WebP/GIF。
+    static func writeImageThumbnail(path: String, target: String, maxWidth: Int) -> Bool {
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else {
+            return false
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxWidth,
+        ]
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else {
+            return false
+        }
+        try? FileManager.default.createDirectory(
+            atPath: (target as NSString).deletingLastPathComponent, withIntermediateDirectories: true
+        )
+        guard let dest = CGImageDestinationCreateWithURL(
+            URL(fileURLWithPath: target) as CFURL, UTType.png.identifier as CFString, 1, nil
+        ) else {
+            return false
+        }
+        CGImageDestinationAddImage(dest, thumb, nil)
+        return CGImageDestinationFinalize(dest)
     }
 
     static func cacheKey(_ path: String) -> String {
