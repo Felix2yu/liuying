@@ -38,7 +38,7 @@ jobs:
           swift --version
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: liuying-engine/go.mod
           cache-dependency-path: liuying-engine/go.sum
