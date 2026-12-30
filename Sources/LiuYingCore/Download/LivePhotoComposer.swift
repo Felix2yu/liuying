@@ -48,13 +48,13 @@ public enum LivePhotoComposer {
         identifier: String = UUID().uuidString
     ) async -> Result? {
         await Task.detached(priority: .userInitiated) {
-            composeSync(stillImage: stillImage, liveVideo: liveVideo, identifier: identifier)
+            await composeAsync(stillImage: stillImage, liveVideo: liveVideo, identifier: identifier)
         }.value
     }
 
     // MARK: - 文件编排
 
-    static func composeSync(stillImage: String, liveVideo: String, identifier: String) -> Result? {
+    static func composeAsync(stillImage: String, liveVideo: String, identifier: String) async -> Result? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: stillImage), fm.fileExists(atPath: liveVideo) else {
             Log.warning("实况合成跳过：源文件不存在 \(stillImage) / \(liveVideo)")
@@ -73,7 +73,7 @@ public enum LivePhotoComposer {
 
         let token = UUID().uuidString
         let tempMovie = directory.appendingPathComponent(".liuying-live-\(token).mov")
-        guard writeMovie(source: liveURL, destination: tempMovie, identifier: identifier) else {
+        guard await writeMovie(source: liveURL, destination: tempMovie, identifier: identifier) else {
             try? fm.removeItem(at: tempMovie)
             Log.warning("实况合成失败：无法写入动态视频 \(liveURL.lastPathComponent)")
             return nil
@@ -186,11 +186,19 @@ public enum LivePhotoComposer {
 
     // MARK: - 动态视频（MOV + content identifier + still-image-time）
 
-    static func writeMovie(source: URL, destination: URL, identifier: String) -> Bool {
+    static func writeMovie(source: URL, destination: URL, identifier: String) async -> Bool {
         let asset = AVURLAsset(url: source)
-        let videoTracks = asset.tracks(withMediaType: .video)
-        guard let videoTrack = videoTracks.first else { return false }
-        let audioTrack = asset.tracks(withMediaType: .audio).first
+        let videoTracks = try? await asset.loadTracks(withMediaType: .video)
+        guard let videoTrack = videoTracks?.first else { return false }
+        let audioTrack = (try? await asset.loadTracks(withMediaType: .audio))?.first
+
+        let transform: CGAffineTransform
+        do {
+            transform = try await videoTrack.load(.preferredTransform)
+        } catch {
+            Log.warning("实况视频：读取轨道方向失败 \(error.localizedDescription)")
+            return false
+        }
 
         let writer: AVAssetWriter
         do {
@@ -209,7 +217,7 @@ public enum LivePhotoComposer {
 
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil)
         videoInput.expectsMediaDataInRealTime = false
-        videoInput.transform = videoTrack.preferredTransform
+        videoInput.transform = transform
         guard writer.canAdd(videoInput) else { return false }
         writer.add(videoInput)
 
@@ -307,9 +315,9 @@ public enum LivePhotoComposer {
             }
         }
 
-        let semaphore = DispatchSemaphore(value: 0)
-        writer.finishWriting { semaphore.signal() }
-        semaphore.wait()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            writer.finishWriting { continuation.resume() }
+        }
         guard writer.status == .completed else {
             Log.warning("实况视频：finishWriting 失败 \(writer.error?.localizedDescription ?? "")")
             return false
